@@ -15,7 +15,7 @@ The desktop navigation and sidebar offer **Live TV** before Settings. The `liveT
 1. Before each JSON request, `AuthManager.refreshSessionIfNeeded()` refreshes the existing session if needed. `SessionStore.accessToken` reads the Supabase token from local storage (`access_token`). No second auth client or token store is used. JSON requests use a same-origin bearer and refuse redirects.
 2. Load `GET /api/livetv/sources` first because it can trigger synchronization. Filter `/api/livetv/groups` by the selected `sourceId`, then fetch `/api/livetv/channels?groupId=…` for one group. Render another 60 channels at a time on demand.
 3. Selecting a channel posts `{ channelId, mode: "live" }` to `/api/livetv/playback`. The response sets a secure, HttpOnly session cookie scoped to the relay path. Only a root-relative `/api/livetv/play/{22-character-session-id}/index.m3u8` is accepted. Resolve it against the current origin, without query parameters, provider URLs or bearer headers.
-4. `js/modules/livetv/screen.js` calls `Router.navigate("player", { streamUrl, playerTitle, startFromBeginning: true, returnToStreamOnBack: false, handoffReturnRoute: "liveTv" })`. `PlayerScreen` uses `params.streamUrl` directly and constructs a candidate if none was supplied. HLS playlist and segment requests rely on same-origin cookies. External players cannot be assumed to share those cookies. Back returns to the catalog. No React, custom video element or additional playback engine is bundled.
+4. `js/modules/livetv/screen.js` calls `Router.navigate("player", { streamUrl, playerTitle, startFromBeginning: true, returnToStreamOnBack: false, handoffReturnRoute: "liveTv" })`. `PlayerScreen` uses `params.streamUrl` directly and constructs a candidate if none was supplied. HLS playlist and segment requests rely on same-origin cookies. External players cannot be assumed to share those cookies. Back returns to the catalog. No React or additional playback engine is bundled. Optional inline previews use native HLS or the app’s existing HLS library.
 
 ## Same-origin hosting contract
 
@@ -23,12 +23,27 @@ The pilot Node service is separate from this repository. Its `createPilotServer(
 
 **Do not replace the existing static directory blindly.** The pilot server extracts a required Content-Security-Policy meta tag from the old index. This app's index does not provide that tag. Before direct Node hosting, adapt the host's CSP handling for this shell, workers, media and configured services, and verify its static MIME types and cache policy. Keep `nuvio.env.js` and the unversioned module revalidated. Alternatively serve `dist/` via the existing static host and route `/api/livetv/` unchanged to the pilot service under the same HTTPS origin. Preserve cookies, authorization, range requests and streaming responses; never cache private API responses or send them to SPA fallback. Keep other upstream service routes on their respective backends. Neither host change is included here.
 
+## Sports Hub and game pages
+
+Open **Live TV → Sports Hub**. The Schedule combines guide events with a selected competition. Choose a date within seven days of today (Eastern time); individual starts display in local time. Search events, use My Sports to filter by profile follows, or open Networks for today’s matched channels. Refresh updates the snapshot. The browser fetches one selected scoreboard rather than polling every sport. Select **Guide only** to skip the public feed.
+
+- `GET /api/livetv/sports/context` returns guide-only events, networks, follows and the lineup generation, not a complete scoreboard. `leagues.js` lists the 220 competition identifiers accepted by the pilot catalog, including the guide-only ones. Reconcile these identifiers when the server contract changes.
+- The public scoreboard, recent results and available standings come directly from `https://site.api.espn.com` and the international cricket panel from `https://site.web.api.espn.com`. Allow those hosts in `connect-src` for public scores. Requests omit credentials and referrers and reject redirects. They time out after ten seconds and stop at six MiB. Provider availability, league coverage and CORS are not guaranteed. Failed scoreboard loads leave the guide view usable.
+- `POST /api/livetv/sports/match` submits only the permitted event fields, at most 100 games per batch. A generation conflict refreshes context and retries once. Sports requests send `X-Nuvio-Profile` from the active profile. Following a team or league uses `PUT` or `DELETE` on `/api/livetv/sports/follows/{id}`. Reminders are local to this account, profile and browser and appear while the matching schedule is open around start time; they are not push notifications.
+- Open a game even if it has no matched channel. The page has a same-day switcher, team colors, scores, channel copies and on-demand live preview. Full playback still uses the app player. A finished game’s live button opens the current broadcast, not the replay. Start over and Replay use `mode: "catchup"` with the matched programme ID while the archive is available.
+- The pre-game Overview shows the start, event note or title, listed networks, venue, team records, available standings and prior results from the preceding week. Hide scores suppresses results and standings. Missing fields are omitted rather than estimated. The module does not claim parity with native-only statistics, highlights or notifications.
+
+## Request access
+
+When enabled, the sign-in page links to the server’s public `GET /request-access` form. A viewer without an authorized lineup can also expand the form on the Live TV error screen. The browser posts URL-encoded fields directly to `/request-access`, not through the bearer client. The server renders validation, success, and review pages. Keep both `/request-access` and `/request-access/review` routed to the Node handler before SPA fallback, preserving query strings and POST bodies. The server validates one-time review links and performs approval or denial only on POST. No review token or decision is handled by this module.
+
 ## Upstream integration points
 
 Line numbers refer to this phase's source, not generated output.
 
 | File and lines                                                          | Purpose                                                             |
 | ----------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `js/ui/screens/account/authSignInScreen.js:1–2,156`                     | Conditional link to the public request form                         |
 | `js/ui/components/desktopNavigation.js:5–6,28`                          | Conditional desktop item                                            |
 | `js/ui/components/sidebarNavigation.js:7–8,38`                          | Conditional sidebar item and action                                 |
 | `js/ui/navigation/router.js:4–6,214,481`                                | Register the optional route and recognize its player history return |
@@ -38,10 +53,14 @@ Line numbers refer to this phase's source, not generated output.
 | `docker-compose.yml:10`, `docker/nginx-entrypoint.d/40-nuvio-env.sh:76` | Pass the switch to the runtime writer                               |
 | `package.json:69`, `package-lock.json:27,3468`                          | Preact dependency and resolution                                    |
 
-## Verification and next phase
+## Verification
 
 Run `npm ci && npm test && npm run lint && npm run build`. The `pretest` script (`package.json:25`, `scripts/build.mjs:19–27`) uses `scripts/test.properties` and `.cache/test-dist/` so a fresh checkout can run the bundle checks before its deployment build. `scripts/envProperties.test.mjs:96,117` and `scripts/remuxAssets.test.mjs:8–9,57` read that isolated output. The local-time and file-age fixtures in `js/core/tmdb/tmdbPersonService.test.mjs:39–41` and `services/remux-bridge/handle.test.mjs:223–226` avoid timezone and filesystem-clock dependencies.
 
 On a configured host, check that a disabled deployment makes no module request. Enable it, open Live TV, switch source and group, play a channel and use Back. Check the network panel for a same-origin playlist and segments, no bearer on media requests, and no private data in shared caches.
 
-Phase 2: add a Sports Hub backed by `/api/livetv/sports/`, game pages that map available broadcasts to the same playback handoff, and access-request entry for users without a lineup. Keep public request submission separate from authenticated JSON calls and privileged review. Confirm ingress rules and account approval behavior before enabling that flow.
+Verify the Schedule, My Sports, Networks and unmatched games against a real lineup. Check game-to-schedule focus, previews and replay in both native HLS and HLS.js browsers. Confirm that the public request page is reachable when signed out and that the server, not SPA routing, receives the review link. Use a designated test environment for actual request submission and review.
+
+## Credits
+
+The Live TV catalog, Sports Hub, game pages and pre-game Overview are modelled on the design and behaviour of **Nuvio+IPTV by homelessbrian** (GPL-3.0): [Android TV](https://github.com/homelessbrian/NuvioPlusIPTV) and [Mobile](https://github.com/homelessbrian/NuvioPlusIPTV-Mobile). The browser implementation is written from scratch in Preact, not copied from either application. The public competition IDs and display names in `leagues.js` reflect the Mobile-derived catalog exposed by the pilot's sports matching contract.

@@ -142,3 +142,7 @@ For comprehensive legal information, including our full disclaimer, third-party 
 [issues-url]: https://github.com/alphasquare404/NuvioWeb/issues
 [license-shield]: https://img.shields.io/github/license/alphasquare404/NuvioWeb.svg?style=for-the-badge
 [license-url]: https://github.com/alphasquare404/NuvioWeb/blob/web/LICENSE
+
+### Live TV module
+
+The optional [Live TV module](docs/livetv-module.md) reimplements Live TV and Sports for the browser, modelled on [Nuvio+IPTV](https://github.com/homelessbrian/NuvioPlusIPTV) by homelessbrian (GPL-3.0).
