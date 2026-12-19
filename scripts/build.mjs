@@ -16,9 +16,15 @@ import { assetBuildId, versionAssetUrls } from "./assetVersions.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
-const distDir = process.argv.includes("--preview-stage")
-  ? path.join(rootDir, ".cache", "preview-stage")
-  : path.join(rootDir, "dist");
+// Bundle regression tests need a configured build even on a clean checkout.
+// Never overwrite local.properties or the deployable dist with the test fixture.
+const testBuild = process.argv.includes("--test-build");
+if (testBuild) process.env.NUVIO_LOCAL_PROPERTIES = path.join(__dirname, "test.properties");
+const distDir = testBuild
+  ? path.join(rootDir, ".cache", "test-dist")
+  : process.argv.includes("--preview-stage")
+    ? path.join(rootDir, ".cache", "preview-stage")
+    : path.join(rootDir, "dist");
 let remuxAssetId = "dev";
 let pluginWorkerPath = "";
 const requireConfiguredRuntimeEnv = /^(1|true|yes|on)$/i.test(

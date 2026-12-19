@@ -22,6 +22,7 @@
     "build:stream-test": "node ./scripts/build.mjs --stream-test",
     "serve:stream-test": "node ./tools/stream-test/serve.mjs",
     "prepare": "husky || true",
+    "pretest": "node ./scripts/build.mjs --test-build",
     "test": "node --test \"**/*.test.mjs\"",
     "build:on-release": "node ./scripts/release-build-poller.mjs",
     "lint": "eslint .",

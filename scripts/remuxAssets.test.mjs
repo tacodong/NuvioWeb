@@ -5,8 +5,8 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 test("remux assets are local, lazy and bind workers to the same immutable protocol version", async () => {
-  const base = new URL("../dist/assets/libs/remux/", import.meta.url);
-  const app = await readFile(new URL("../dist/app.bundle.js", import.meta.url), "utf8");
+  const base = new URL("../.cache/test-dist/assets/libs/remux/", import.meta.url);
+  const app = await readFile(new URL("../.cache/test-dist/app.bundle.js", import.meta.url), "utf8");
   const versions = await readdir(base);
   const active = versions.filter(
     (id) => /^[a-f0-9]+$/.test(id) && app.includes(JSON.stringify(id))
@@ -54,7 +54,7 @@ test("remux assets are local, lazy and bind workers to the same immutable protoc
     );
   assert.ok(entry.includes("import("));
   assert.ok(!entry.includes("AC-3 codec worker"));
-  const sw = await readFile(new URL("../dist/sw.js", import.meta.url), "utf8");
+  const sw = await readFile(new URL("../.cache/test-dist/sw.js", import.meta.url), "utf8");
   assert.equal(sw.includes("assets/libs/remux"), false);
   for (const name of ["cache-worker.js", "subtitle-worker.js"]) {
     const url = new URL(id + "/" + name, base);

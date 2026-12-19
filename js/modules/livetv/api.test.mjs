@@ -79,3 +79,15 @@ test("runtime configuration opts in explicitly", async () => {
     delete globalThis.__NUVIO_ENV__;
   }
 });
+
+test("the shell lazy-loads the separate module without precaching it", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const read = (name) =>
+    readFile(new URL(`../../../.cache/test-dist/${name}`, import.meta.url), "utf8");
+  const shell = await read("app.bundle.js");
+  assert.ok(shell.includes('import("/livetv.bundle.js")'));
+  assert.ok(!shell.includes("/api/livetv/"));
+  assert.ok((await read("livetv.bundle.js")).includes("/api/livetv/"));
+  assert.ok(!(await read("sw.js")).includes("livetv.bundle.js"));
+  assert.match(await read("nuvio.env.js"), /"NUVIO_LIVETV_ENABLED": "true"/);
+});

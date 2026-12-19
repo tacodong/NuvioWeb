@@ -36,7 +36,7 @@ test("person credit ranking keeps popular and released latest semantics", () => 
 });
 
 test("calculates age without invalid or future values", () => {
-  assert.equal(calculatePersonAge("1980-06-15", "", new Date("2025-06-14")), 44);
-  assert.equal(calculatePersonAge("1980-06-15", "", new Date("2025-06-15")), 45);
-  assert.equal(calculatePersonAge("", "", new Date("2025-01-01")), null);
+  assert.equal(calculatePersonAge("1980-06-15", "", new Date("2025-06-14T00:00:00")), 44);
+  assert.equal(calculatePersonAge("1980-06-15", "", new Date("2025-06-15T00:00:00")), 45);
+  assert.equal(calculatePersonAge("", "", new Date("2025-01-01T00:00:00")), null);
 });

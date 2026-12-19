@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
-import { writeFileSync, rmSync, existsSync } from "node:fs";
+import { writeFileSync, rmSync, existsSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createRemuxBridgeServer } from "./bridge.mjs";
@@ -221,6 +221,9 @@ test("a finished file outlives the short clock, an orphan does not", async () =>
   await withServer({ ttlMs: 0, finishedTtlMs: 60 * 60 * 1000 }, async ({ url, workDir }) => {
     const orphan = path.join(workDir, "0123456789abcdef0123456789abcdef.mp4");
     writeFileSync(orphan, Buffer.alloc(16, 1));
+    // The sweep uses a strict mtime cutoff. Do not race the filesystem clock.
+    const stale = new Date(Date.now() - 60_000);
+    utimesSync(orphan, stale, stale);
 
     const first = await fetch(url);
     assert.equal(first.status, 200);
