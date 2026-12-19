@@ -492,9 +492,19 @@ async function buildBundle() {
   // a redeployed container keeps overriding what was built in.
   const { env: buildEnv } = await readEnvProperties({ rootDir });
 
+  // Optional Live TV: a separate entry, never bundled into the app shell.
+  await build({
+    entryPoints: [path.join(rootDir, "js/modules/livetv/view.js")],
+    outfile: path.join(distDir, "livetv.bundle.js"),
+    bundle: true,
+    minify: true,
+    format: "esm",
+    target: [`chrome${browserCompatibilityPolicy.chromiumVersion}`]
+  });
   console.log("starting bundle build...");
   const result = await build({
     entryPoints: [path.join(rootDir, "js/app.js")],
+    external: ["/livetv.bundle.js"], // Optional Live TV module
     outfile: path.join(distDir, "app.bundle.js"),
     bundle: true,
     minify: !debugBundle,

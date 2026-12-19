@@ -1,6 +1,9 @@
 import { StartupLoadingOverlay } from "../components/startupLoadingOverlay.js";
 import { closeNavigationSearch } from "../components/desktopNavigation.js";
 import { NuvioDialog } from "../components/nuvioDialog.js";
+// Optional Live TV module
+import { liveTvEnabled } from "../../modules/livetv/entry.js";
+import { createLiveTvScreen } from "../../modules/livetv/screen.js";
 import { HomeScreen } from "../screens/home/homeScreen.js";
 import { PlayerScreen } from "../screens/player/playerScreen.js";
 import { AccountScreen } from "../screens/account/accountScreen.js";
@@ -208,6 +211,7 @@ export const Router = {
   expiredHistoryTraversal: null,
 
   routes: {
+    ...(liveTvEnabled ? { liveTv: createLiveTvScreen(() => Router) } : {}),
     home: HomeScreen,
     player: PlayerScreen,
     account: AccountScreen,
@@ -474,7 +478,7 @@ export const Router = {
           : currentScreen?.params?.handoffReturnRoute;
       const shouldLetPlayerReturnToStream =
         this.current === "player" &&
-        ["stream", "detail", "home", "library"].includes(playerReturnRoute) &&
+        ["stream", "detail", "home", "library", "liveTv"].includes(playerReturnRoute) &&
         state?.route === playerReturnRoute &&
         !currentScreen?.hasBackDismissableOverlay?.();
       // The Home sidebar does not own history traversal to another page.
