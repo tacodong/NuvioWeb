@@ -1,3 +1,4 @@
+// Live TV / Sports features modelled on Nuvio+IPTV by homelessbrian (GPL-3.0) — see docs/livetv-module.md
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createClient, playbackUrl } from "./api.js";
@@ -87,7 +88,11 @@ test("the shell lazy-loads the separate module without precaching it", async () 
   const shell = await read("app.bundle.js");
   assert.ok(shell.includes('import("/livetv.bundle.js")'));
   assert.ok(!shell.includes("/api/livetv/"));
-  assert.ok((await read("livetv.bundle.js")).includes("/api/livetv/"));
+  const lazy = await read("livetv.bundle.js");
+  for (const marker of ["/api/livetv/", "sports/context", "Sports Hub", "nuvioEmail"]) {
+    assert.ok(lazy.includes(marker));
+    assert.ok(!shell.includes(marker));
+  }
   assert.ok(!(await read("sw.js")).includes("livetv.bundle.js"));
   assert.match(await read("nuvio.env.js"), /"NUVIO_LIVETV_ENABLED": "true"/);
 });

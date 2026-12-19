@@ -1,3 +1,4 @@
+// Live TV / Sports features modelled on Nuvio+IPTV by homelessbrian (GPL-3.0) — see docs/livetv-module.md
 export function playbackUrl(path, origin) {
   if (typeof path !== "string" || !/^\/api\/livetv\/play\/[\w-]{22}\/index\.m3u8$/.test(path)) {
     throw new Error("Invalid Live TV playlist");
@@ -5,14 +6,19 @@ export function playbackUrl(path, origin) {
   return new URL(path, origin).href;
 }
 
-export function createClient(getToken, signal, { request = fetch, origin = location.origin } = {}) {
-  async function api(path, body) {
+export function createClient(
+  getToken,
+  signal,
+  { request = fetch, origin = location.origin, profile } = {}
+) {
+  async function api(path, body, method = body ? "POST" : "GET") {
     const token = await getToken();
     if (!token) throw new Error("Sign in to watch Live TV.");
     const response = await request(`/api/livetv/${path}`, {
-      method: body ? "POST" : "GET",
+      method,
       headers: {
         Authorization: `Bearer ${token}`,
+        ...(path.startsWith("sports/") && { "X-Nuvio-Profile": String(profile) }),
         ...(body && { "Content-Type": "application/json" })
       },
       body: body && JSON.stringify(body),
@@ -25,16 +31,29 @@ export function createClient(getToken, signal, { request = fetch, origin = locat
     if (!response.ok) {
       if (response.status === 403) throw new Error("Live TV is not enabled for this account.");
       if (response.status === 401) throw new Error("Sign in to watch Live TV.");
+      if (response.status === 409)
+        throw Object.assign(new Error("The lineup changed. Refresh and try again."), {
+          status: 409
+        });
       throw new Error("Live TV is unavailable. Try again.");
     }
-    return response.json();
+    return response.status === 204 ? null : response.json();
   }
   return {
     sources: () => api("sources"),
     groups: () => api("groups"),
     channels: (groupId) => api(`channels?groupId=${encodeURIComponent(groupId)}`),
-    async playback(channelId) {
-      const { url } = await api("playback", { channelId, mode: "live" });
+    context: (range) => api(`sports/context?${new URLSearchParams(range)}`),
+    match: (payload) => api("sports/match", payload),
+    follow: (id, enabled, team) => {
+      if (!/^[\w-]{22}$/.test(id)) throw new Error("Invalid follow ID");
+      return api(`sports/follows/${id}`, enabled ? team : undefined, enabled ? "PUT" : "DELETE");
+    },
+    async playback(channelId, programmeId) {
+      const { url } = await api(
+        "playback",
+        programmeId ? { channelId, programmeId, mode: "catchup" } : { channelId, mode: "live" }
+      );
       return playbackUrl(url, origin);
     }
   };

@@ -1,3 +1,6 @@
+// Live TV / Sports features modelled on Nuvio+IPTV by homelessbrian (GPL-3.0) — see docs/livetv-module.md
+import { loadStreamingLibs } from "../../runtime/loadStreamingLibs.js";
+import { ProfileManager } from "../../core/profile/profileManager.js";
 import { AuthManager } from "../../core/auth/authManager.js";
 import { SessionStore } from "../../core/storage/sessionStore.js";
 import { ScreenUtils } from "../../ui/navigation/screen.js";
@@ -23,6 +26,12 @@ export function createLiveTvScreen(getRouter) {
         container.textContent = "";
         this.unmount = mount(container, {
           getToken,
+          loadHls: () => loadStreamingLibs({ dash: false }),
+          bindBack: (handler) => {
+            this.innerBack = handler;
+          },
+          profile: ProfileManager.getActiveProfileId(),
+          getAccount: () => AuthManager.getEffectiveUserId(),
           back: () => getRouter().back(),
           play: (streamUrl, playerTitle) =>
             getRouter().navigate("player", {
@@ -41,7 +50,13 @@ export function createLiveTvScreen(getRouter) {
         container.appendChild(back);
       }
     },
+    consumeBackRequest() {
+      if (!this.innerBack) return false;
+      this.innerBack();
+      return true;
+    },
     cleanup() {
+      this.innerBack = null;
       this.unmount?.();
       this.unmount = null;
       this.container?.remove();
