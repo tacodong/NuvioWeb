@@ -211,7 +211,12 @@ export const Router = {
   expiredHistoryTraversal: null,
 
   routes: {
-    ...(liveTvEnabled ? { liveTv: createLiveTvScreen(() => Router) } : {}),
+    ...(liveTvEnabled
+      ? {
+          liveTv: createLiveTvScreen(() => Router),
+          sports: createLiveTvScreen(() => Router, "sports")
+        }
+      : {}),
     home: HomeScreen,
     player: PlayerScreen,
     account: AccountScreen,
@@ -478,7 +483,7 @@ export const Router = {
           : currentScreen?.params?.handoffReturnRoute;
       const shouldLetPlayerReturnToStream =
         this.current === "player" &&
-        ["stream", "detail", "home", "library", "liveTv"].includes(playerReturnRoute) &&
+        ["stream", "detail", "home", "library", "liveTv", "sports"].includes(playerReturnRoute) &&
         state?.route === playerReturnRoute &&
         !currentScreen?.hasBackDismissableOverlay?.();
       // The Home sidebar does not own history traversal to another page.

@@ -16,11 +16,12 @@ async function getToken() {
   return SessionStore.accessToken;
 }
 
-export function createLiveTvScreen(getRouter) {
+// The Sports route mounts the same module straight into the Sports hub.
+export function createLiveTvScreen(getRouter, route = "liveTv") {
   return {
     async mount() {
       const container = document.createElement("div");
-      container.id = "liveTv";
+      container.id = route;
       container.className = "screen";
       this.container = container;
       document.getElementById("app").appendChild(container);
@@ -34,7 +35,7 @@ export function createLiveTvScreen(getRouter) {
       container.append(nav, root);
       const drawNav = (profile) => {
         if (!browser || this.container !== container) return;
-        nav.innerHTML = renderDesktopNavigation({ selectedRoute: "liveTv", profile });
+        nav.innerHTML = renderDesktopNavigation({ selectedRoute: route, profile });
         bindDesktopNavigationEvents(container);
       };
       drawNav(null);
@@ -45,6 +46,8 @@ export function createLiveTvScreen(getRouter) {
         root.textContent = "";
         this.unmount = mount(root, {
           hostNavigation: browser,
+          startRoute: route === "sports" ? "sports" : null,
+          openSports: () => getRouter().navigate("sports"),
           getToken,
           loadHls: () => loadStreamingLibs({ dash: false }),
           bindBack: (handler) => {
@@ -57,7 +60,7 @@ export function createLiveTvScreen(getRouter) {
             getRouter().navigate("player", {
               streamUrl,
               playerTitle,
-              handoffReturnRoute: "liveTv",
+              handoffReturnRoute: route,
               startFromBeginning: true,
               returnToStreamOnBack: false
             })

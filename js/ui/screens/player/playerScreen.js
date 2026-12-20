@@ -9114,7 +9114,7 @@ export const PlayerScreen = {
     const historyReturnRoute =
       shouldReturnToStream && (!preferOrigin || !immediateOrigin)
         ? "stream"
-        : ["detail", "home", "library", "liveTv"].includes(handoffReturn)
+        : ["detail", "home", "library", "liveTv", "sports"].includes(handoffReturn)
           ? handoffReturn
           : immediateOrigin || (forceDetail ? "detail" : null);
     if (historyReturnRoute) {
@@ -9171,7 +9171,7 @@ export const PlayerScreen = {
       preferredTarget ||
       (shouldReturnToStream
         ? "stream"
-        : ["detail", "home", "library", "liveTv"].includes(handoffReturn)
+        : ["detail", "home", "library", "liveTv", "sports"].includes(handoffReturn)
           ? handoffReturn
           : this.params?.itemId
             ? "detail"

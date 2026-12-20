@@ -63,9 +63,24 @@ function moveFocus(event) {
   best.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 }
 
-function App({ api, signal, back, play, bindBack, profile, hostNavigation, ...controls }) {
+function App({
+  api,
+  signal,
+  back,
+  play,
+  bindBack,
+  profile,
+  hostNavigation,
+  startRoute,
+  openSports,
+  ...controls
+}) {
   const saved = useMemo(remembered, []);
-  const [route, setRoute] = useState(saved.route || "home");
+  // The Sports route is its own screen; the Live TV screen only remembers the guide.
+  const sportsOnly = startRoute === "sports";
+  const [route, setRoute] = useState(
+    sportsOnly ? "sports" : saved.route === "guide" ? "guide" : "home"
+  );
   const [sources, setSources] = useState([]);
   const [allGroups, setAllGroups] = useState([]);
   const [source, setSource] = useState("");
@@ -119,6 +134,7 @@ function App({ api, signal, back, play, bindBack, profile, hostNavigation, ...co
   }, [retry]);
 
   useEffect(() => {
+    if (sportsOnly) return;
     try {
       sessionStorage.setItem(VIEW_KEY, JSON.stringify({ route, group: groupId }));
     } catch {
@@ -127,7 +143,7 @@ function App({ api, signal, back, play, bindBack, profile, hostNavigation, ...co
   }, [route, groupId]);
 
   useEffect(() => {
-    bindBack(childBack || (route !== "home" ? () => setRoute("home") : null));
+    bindBack(childBack || (route !== "home" && !sportsOnly ? () => setRoute("home") : null));
   }, [route, childBack]);
   useEffect(() => () => bindBack(null), []);
 
@@ -199,7 +215,7 @@ function App({ api, signal, back, play, bindBack, profile, hostNavigation, ...co
           playing,
           profile,
           bindBack: (fn) => setChildBack(() => fn),
-          close: () => setRoute("home"),
+          close: sportsOnly ? back : () => setRoute("home"),
           ...controls
         })
       : route === "guide" && ready
@@ -210,7 +226,7 @@ function App({ api, signal, back, play, bindBack, profile, hostNavigation, ...co
               ...shared,
               back: hostNavigation ? null : back,
               openGuide: () => setRoute("guide"),
-              openSports: () => setRoute("sports")
+              openSports: openSports || (() => setRoute("sports"))
             }),
     (playing || status) &&
       h("p", { role: "status", class: "ltv-toast" }, playing ? "Opening channel…" : status),

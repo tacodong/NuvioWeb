@@ -15,7 +15,7 @@ import {
 } from "./parts.js";
 
 const HOUR_PX = 216;
-const CHANNEL_PX = 178;
+const CHANNEL_PX = 230;
 const HOURS = 6;
 
 function Hero({ channel, programme, now, sourceName }) {

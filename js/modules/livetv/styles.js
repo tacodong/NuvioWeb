@@ -1,8 +1,8 @@
 // Live TV / Sports features modelled on Nuvio+IPTV by homelessbrian (GPL-3.0) — see docs/livetv-module.md
 // Scoped under .ltv; spacing, radii and type follow the desktop app's tokens on the host theme's colours.
 export const styles = `
-#liveTv{padding:0;background:var(--bg-color)}
-.ltv{--ltv-top:24px;--ltv-bottom:32px;--ltv-gutter:var(--browser-page-gutter,var(--tv-safe-gutter));position:relative;box-sizing:border-box;min-height:100vh;padding:var(--ltv-top) var(--ltv-gutter) var(--ltv-bottom);color:var(--text-color);font:15px/1.35 var(--app-font-family);letter-spacing:normal;text-align:left;-webkit-font-smoothing:antialiased}
+#liveTv,#sports{padding:0;background-color:var(--bg-color)}
+.ltv{--ltv-chw:230px;--ltv-top:24px;--ltv-bottom:32px;--ltv-gutter:var(--browser-page-gutter,var(--tv-safe-gutter));position:relative;box-sizing:border-box;min-height:100vh;padding:var(--ltv-top) var(--ltv-gutter) var(--ltv-bottom);color:var(--text-color);font:15px/1.35 var(--app-font-family);letter-spacing:normal;text-align:left;-webkit-font-smoothing:antialiased}
 .ltv.has-nav{--ltv-top:calc(var(--browser-floating-nav-top,20px) + var(--browser-floating-nav-height,52px) + 12px)}
 html[data-nav-placement=bottom] .ltv.has-nav{--ltv-top:24px;--ltv-bottom:96px}
 .ltv *{box-sizing:border-box}
@@ -96,15 +96,15 @@ html[data-nav-placement=bottom] .ltv.has-nav{--ltv-top:24px;--ltv-bottom:96px}
 .ltv .ltv-epg{position:relative;overflow:auto;height:100%;overscroll-behavior:contain;scrollbar-width:thin}
 .ltv .ltv-grid{position:relative}
 .ltv .ltv-ruler{position:sticky;top:0;z-index:4;display:flex;height:34px;align-items:center;background:var(--bg-color)}
-.ltv .ltv-date{position:sticky;left:0;z-index:5;flex:none;width:178px;height:100%;display:flex;align-items:center;padding-left:8px;background:var(--bg-color);font-size:13px;font-weight:700}
+.ltv .ltv-date{position:sticky;left:0;z-index:5;flex:none;width:var(--ltv-chw);height:100%;display:flex;align-items:center;padding-left:8px;background:var(--bg-color);font-size:13px;font-weight:700}
 .ltv .ltv-tick{flex:none;width:108px;padding-left:6px;font-size:13px;font-weight:600;color:var(--text-secondary)}
 .ltv .ltv-erow{display:flex;height:58px;margin-bottom:4px}
-.ltv .ltv-cell{position:sticky;left:0;z-index:3;flex:none;width:178px;padding-right:6px;background:var(--bg-color)}
+.ltv .ltv-cell{position:sticky;left:0;z-index:3;flex:none;width:var(--ltv-chw);padding-right:6px;background:var(--bg-color)}
 .ltv .ltv-cell button{width:100%;height:100%;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:12px;background:var(--bg-elevated);border:1px solid rgba(255,255,255,.06)}
 .ltv .ltv-cell button[aria-current=true],.ltv .ltv-cell button:hover{border-color:var(--secondary-color)}
 .ltv .ltv-cell .ltv-num{width:22px;text-align:right;font-size:13px}
 .ltv .ltv-cell .ltv-logo{width:42px;height:30px;padding:3px;border-radius:6px}
-.ltv .ltv-cell .ltv-name{font-size:13px;font-weight:600}
+.ltv .ltv-cell .ltv-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;white-space:normal;overflow-wrap:anywhere;font-size:13px;font-weight:600;line-height:1.2}
 .ltv .ltv-track{position:relative;flex:none;height:100%}
 .ltv .ltv-prog{position:absolute;top:0;bottom:0;overflow:hidden;padding:6px 10px;border-radius:12px;background:var(--bg-elevated);border:1px solid rgba(255,255,255,.06)}
 .ltv .ltv-prog:hover,.ltv .ltv-prog:focus{border-color:var(--secondary-color)}

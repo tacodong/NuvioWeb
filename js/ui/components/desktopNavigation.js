@@ -3,7 +3,7 @@ import { I18n } from "../../i18n/index.js";
 import { LayoutPreferences } from "../../data/local/layoutPreferences.js";
 
 // Optional Live TV module
-import { liveTvEnabled, liveTvItem } from "../../modules/livetv/entry.js";
+import { liveTvEnabled, liveTvItem, sportsItem } from "../../modules/livetv/entry.js";
 
 const NAVIGATION_ITEMS = [
   {
@@ -25,7 +25,7 @@ const NAVIGATION_ITEMS = [
     fallback: "Library",
     icon: '<path d="M8.5 2h7c.23 0 .41 0 .56.02 1.11.11 2.02.77 2.4 1.67H5.54c.38-.9 1.29-1.56 2.4-1.67C8.1 2 8.28 2 8.5 2Z"/><path d="M6.31 4.72A3.12 3.12 0 0 0 3.4 6.68c-.01.02-.02.05-.02.07.4-.12.81-.2 1.23-.25 1.08-.14 2.44-.14 4.03-.14h6.89c1.59 0 2.95 0 4.03.14.42.05.83.13 1.23.25 0-.02-.01-.05-.02-.07a3.12 3.12 0 0 0-2.91-1.96H6.31Z"/><path fill-rule="evenodd" d="M8.67 7.54h6.66c3.37 0 5.06 0 6.01.99.95.99.72 2.51.28 5.56l-.43 2.89c-.35 2.39-.52 3.59-1.42 4.3-.9.72-2.22.72-4.87.72H9.1c-2.65 0-3.97 0-4.87-.72-.9-.71-1.07-1.91-1.42-4.3l-.43-2.89c-.44-3.05-.67-4.57.28-5.56.95-.99 2.64-.99 6.01-.99ZM8 18c0-.41.37-.75.83-.75h6.34c.46 0 .83.34.83.75s-.37.75-.83.75H8.83c-.46 0-.83-.34-.83-.75Z"/>'
   },
-  ...(liveTvEnabled ? [liveTvItem] : []),
+  ...(liveTvEnabled ? [liveTvItem, sportsItem] : []),
   {
     route: "settings",
     labelKey: "sidebar.settings",

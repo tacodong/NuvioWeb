@@ -13708,6 +13708,8 @@ html:not([data-nav-placement="top"])
 .desktop-browser #library,
 .desktop-browser #search,
 .desktop-browser #discover,
+.desktop-browser #liveTv,
+.desktop-browser #sports,
 .desktop-browser #settings,
 .desktop-browser #settingsSection,
 .desktop-browser #account,
