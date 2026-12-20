@@ -81,7 +81,7 @@ export function Home({ api, catalog, back, openGuide, openSports, tune, playing 
   const tools = [
     ["search", searching ? "Close" : "Search", () => setSearching(!searching), searching],
     ["guide", "Guide", openGuide],
-    openSports && ["sports", "Sports", openSports]
+    openSports && ["trophy", "Sports", openSports]
   ].filter(Boolean);
   return h(
     "div",
