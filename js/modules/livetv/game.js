@@ -167,14 +167,16 @@ function Overview({ game, hide }) {
     )
   );
 }
+export async function reminderKey(getAccount, profile, game) {
+  return `livetv:reminder:${await sportsId("reminder", await getAccount(), profile, game.id)}`;
+}
 function Reminder({ game, profile, getAccount }) {
   const [key, setKey] = useState("");
   const [enabled, setEnabled] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     async function read() {
-      const id = await sportsId("reminder", await getAccount(), profile, game.id);
-      const storageKey = `livetv:reminder:${id}`;
+      const storageKey = await reminderKey(getAccount, profile, game);
       setKey(storageKey);
       setEnabled(Boolean(localStorage.getItem(storageKey)));
     }
@@ -204,7 +206,7 @@ export function Game({ game, games, hide, open, close, follows, follow, ...contr
   return h(
     "article",
     null,
-    button("← Schedule", close, { ref: header }),
+    button("← Sports", close, { ref: header, class: "lsp-backchip" }),
     h(
       "div",
       { class: "tv-row" },

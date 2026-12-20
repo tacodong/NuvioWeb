@@ -2,63 +2,82 @@
 import { AccessRequest } from "./access.js";
 import { SportsHub } from "./hub.js";
 import { h, render } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { createClient } from "./api.js";
+import { favoriteIds, pushRecent, readRecent } from "./epg.js";
+import { FAVORITES, RECENT } from "./parts.js";
+import { Home } from "./home.js";
+import { TvGuide } from "./tvguide.js";
+import { styles } from "./styles.js";
 
-const styles = `
-#liveTv main { overflow:auto; height:100%; box-sizing:border-box; padding:5vh 6vw; background:#101115; color:#fff; font: 18px/1.5 system-ui,sans-serif; }
-#liveTv h1 { margin:1rem 0; font-size:2em; }
-#liveTv label { display:inline-grid; margin:0 1rem 1rem 0; max-width:100%; gap:.4rem; }
-#liveTv button, #liveTv select, #liveTv input { font:inherit; color:inherit; background:#27292f; border:1px solid #464952; border-radius:.6rem; padding:.65rem 1rem; cursor:pointer; min-width:0; text-align:left; }
-#liveTv button:hover, #liveTv :focus { background:#383c48; outline:2px solid var(--secondary-color, white); }
-#liveTv .channels { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,16rem),1fr)); gap:.7rem; margin:1rem 0; }
-#liveTv .channels button { overflow-wrap:anywhere; }
-#liveTv form { display:grid; max-width:32rem; gap:.5rem; }
-#liveTv form input, #liveTv textarea { cursor:text; font:inherit; padding:.65rem; border-radius:.6rem; color:inherit; background:#27292f; }
-#liveTv button[aria-pressed=true] { background:#d2e6fe;color:#101115; }
-#liveTv .tv-row { display:flex; align-items:center; gap:.65rem; flex-wrap:wrap; margin:1rem 0; }
-#liveTv .tv-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap:1rem; }
-#liveTv details,#liveTv .tv-grid section { background:#1b1d23; padding:1rem; border-radius:.75rem; margin:.5rem 0; }
-#liveTv summary { cursor:pointer; font-weight:600; }
-#liveTv .channels strong,#liveTv .score { display:block; margin:.5rem 0; }
-#liveTv .score { font-size:2em; }
-#liveTv video { width:min(100%,35rem); background:#000; }
-#liveTv :disabled { opacity:.65; cursor:wait; }
-`;
-
-function picker(title, rows, selected, change, disabled) {
-  return h(
-    "label",
-    null,
-    title,
-    h(
-      "select",
-      { disabled, onChange: (e) => change(e.currentTarget.value) },
-      rows.map((row) =>
-        h(
-          "option",
-          { key: row.id, value: row.id, selected: row.id === selected },
-          row.label || row.name
-        )
-      )
-    )
-  );
+const VIEW_KEY = "livetv:view";
+function remembered() {
+  try {
+    return JSON.parse(sessionStorage.getItem(VIEW_KEY)) || {};
+  } catch {
+    return {};
+  }
 }
 
-function Guide({ api, signal, back, play, ...controls }) {
-  const [sports, setSports] = useState(false);
+const focusable = "button:not(:disabled),a[href],input,select:not(:disabled),textarea,summary";
+const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+/** Remote-friendly arrow navigation: focus the nearest control in the pressed direction. */
+function moveFocus(event) {
+  const dir = directions[event.key];
+  const from = event.target;
+  if (!dir || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(from.tagName) && (dir[0] || from.tagName !== "INPUT"))
+    return;
+  const root = event.currentTarget;
+  const a = from.getBoundingClientRect();
+  const ax = a.left + a.width / 2;
+  const ay = a.top + a.height / 2;
+  let best = null;
+  let bestScore = Infinity;
+  for (const node of root.querySelectorAll(focusable)) {
+    if (node === from) continue;
+    const b = node.getBoundingClientRect();
+    if (!b.width || !b.height) continue;
+    const dx = b.left + b.width / 2 - ax;
+    const dy = b.top + b.height / 2 - ay;
+    if (dx * dir[0] + dy * dir[1] <= 1) continue;
+    // Edge gaps: the distance to travel, and how far the target sits off the line of travel.
+    const gap = (lo1, hi1, lo2, hi2) => Math.max(0, lo2 - hi1, lo1 - hi2);
+    const along = dir[0]
+      ? gap(a.left, a.right, b.left, b.right)
+      : gap(a.top, a.bottom, b.top, b.bottom);
+    const across = dir[0]
+      ? gap(a.top, a.bottom, b.top, b.bottom)
+      : gap(a.left, a.right, b.left, b.right);
+    const score = along + across * 3 + Math.abs(dir[0] ? dy : dx) * 0.01;
+    if (score < bestScore) {
+      bestScore = score;
+      best = node;
+    }
+  }
+  if (!best) return;
+  event.preventDefault();
+  best.focus();
+  best.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+}
+
+function App({ api, signal, back, play, bindBack, profile, ...controls }) {
+  const saved = useMemo(remembered, []);
+  const [route, setRoute] = useState(saved.route || "home");
   const [sources, setSources] = useState([]);
-  const [groups, setGroups] = useState([]);
+  const [allGroups, setAllGroups] = useState([]);
   const [source, setSource] = useState("");
-  const [group, setGroup] = useState("");
-  const [channels, setChannels] = useState([]);
+  const [groupId, setGroupId] = useState(saved.group || "");
+  const [recent, setRecent] = useState(() => readRecent(localStorage, profile));
+  const [favorites, setFavorites] = useState(new Set());
   const [status, setStatus] = useState("Loading sources…");
   const [error, setError] = useState("");
   const [playing, setPlaying] = useState(false);
-  const [limit, setLimit] = useState(60);
   const [retry, setRetry] = useState(0);
-  const visibleGroups = groups.filter((row) => row.sourceId === source);
-  const groupId = group || visibleGroups[0]?.id;
+  const [childBack, setChildBack] = useState(null);
+  const seen = useRef(new Map()).current;
+  const [, setSeenTick] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -69,15 +88,27 @@ function Guide({ api, signal, back, play, ...controls }) {
         const categories = rows.length ? await api.groups() : [];
         if (!active) return;
         setSources(rows);
-        setGroups(categories);
-        setSource(rows[0]?.id || "");
+        setAllGroups(categories);
+        const keep = categories.find((g) => g.id === saved.group);
+        setSource(keep?.sourceId || rows[0]?.id || "");
         setStatus(rows.length ? "" : "No sources available.");
+        setError("");
       } catch (e) {
         if (active) {
           setStatus("");
           setError(e.message);
         }
+        return;
       }
+      api
+        .favorites()
+        .then((rows) => {
+          if (!active) return;
+          for (const row of Array.isArray(rows) ? rows : [])
+            if (row && typeof row === "object" && row.name) seen.set(row.channelId || row.id, row);
+          setFavorites(favoriteIds(rows));
+        })
+        .catch(() => {});
     }
     void load();
     return () => {
@@ -86,33 +117,40 @@ function Guide({ api, signal, back, play, ...controls }) {
   }, [retry]);
 
   useEffect(() => {
-    if (!groupId) return;
-    let active = true;
-    setStatus("Loading channels…");
-    api
-      .channels(groupId)
-      .then((rows) => {
-        if (!active) return;
-        setChannels(rows);
-        setStatus(rows.length ? "" : "No channels in this group.");
-      })
-      .catch((e) => {
-        if (active) {
-          setStatus("");
-          setError(e.message);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [groupId]);
+    try {
+      sessionStorage.setItem(VIEW_KEY, JSON.stringify({ route, group: groupId }));
+    } catch {
+      // Without session storage the module opens on the home screen.
+    }
+  }, [route, groupId]);
 
-  function selectGroup(id) {
-    setChannels([]);
-    setLimit(60);
-    setError("");
-    setStatus("");
-    setGroup(id);
+  useEffect(() => {
+    bindBack(childBack || (route !== "home" ? () => setRoute("home") : null));
+  }, [route, childBack]);
+  useEffect(() => () => bindBack(null), []);
+
+  const favoriteRows = [...favorites].map((id) => seen.get(id)).filter(Boolean);
+  const virtualGroups = [
+    recent.length && { id: RECENT, name: "Recently watched", channelCount: recent.length },
+    favoriteRows.length && { id: FAVORITES, name: "Favorites", channelCount: favoriteRows.length }
+  ].filter(Boolean);
+  const sourceGroups = allGroups.filter((g) => g.sourceId === source);
+  const groups = [...virtualGroups, ...sourceGroups];
+  const group = groups.find((g) => g.id === groupId) || groups[0];
+  const virtual = group?.id === RECENT ? recent : group?.id === FAVORITES ? favoriteRows : null;
+
+  async function toggleFavorite(channel) {
+    const on = !favorites.has(channel.id);
+    seen.set(channel.id, channel);
+    try {
+      await api.favorite(channel.id, on);
+      const next = new Set(favorites);
+      if (on) next.add(channel.id);
+      else next.delete(channel.id);
+      setFavorites(next);
+    } catch (e) {
+      setError(e.message);
+    }
   }
   async function tune(channel, programmeId) {
     if (playing) return;
@@ -120,6 +158,7 @@ function Guide({ api, signal, back, play, ...controls }) {
     setError("");
     try {
       const url = await api.playback(channel.id, programmeId);
+      setRecent(pushRecent(localStorage, profile, channel));
       if (!signal.aborted) await play(url, channel.name);
     } catch (e) {
       if (!signal.aborted) setError(e.message);
@@ -127,86 +166,74 @@ function Guide({ api, signal, back, play, ...controls }) {
       if (!signal.aborted) setPlaying(false);
     }
   }
+  const catalog = {
+    sources,
+    source,
+    setSource: (id) => {
+      setSource(id);
+      setGroupId("");
+    },
+    groups,
+    group,
+    selectGroup: setGroupId,
+    virtual,
+    remember: (rows) => {
+      for (const row of rows) seen.set(row.id, row);
+      if (rows.some((row) => favorites.has(row.id) && !favoriteRows.includes(row)))
+        setSeenTick((t) => t + 1);
+    },
+    favorites,
+    toggleFavorite
+  };
+  const ready = sources.length > 0;
+  const shared = { api, catalog, tune, playing };
   return h(
     "main",
-    null,
+    { class: "ltv", onKeyDown: moveFocus },
     h("style", null, styles),
-    h("button", { onClick: back }, "← Back"),
-    h("h1", null, "Live TV"),
-    sources.length > 0 &&
-      h(
-        "div",
-        { class: "tv-row" },
-        ["Channels", "Sports Hub"].map((title, index) =>
-          h(
-            "button",
-            {
-              key: title,
-              disabled: playing,
-              "aria-pressed": sports === Boolean(index),
-              onClick: () => {
-                setSports(Boolean(index));
-                setError("");
-              }
-            },
-            title
-          )
-        )
-      ),
-    sports && h(SportsHub, { api, tune, playing, ...controls }),
-    !sports &&
-      sources.length > 0 &&
-      picker(
-        "Source",
-        sources,
-        source,
-        (id) => {
-          setSource(id);
-          selectGroup("");
-        },
-        playing
-      ),
-    !sports && groupId && picker("Channel group", visibleGroups, groupId, selectGroup, playing),
-    !sports && source && !groupId && h("p", null, "No groups for this source."),
-    h("p", { role: "status" }, playing ? "Opening channel…" : sports ? "" : status),
+    route === "sports" && ready
+      ? h(SportsHub, {
+          api,
+          tune,
+          playing,
+          profile,
+          bindBack: (fn) => setChildBack(() => fn),
+          close: () => setRoute("home"),
+          ...controls
+        })
+      : route === "guide" && ready
+        ? h(TvGuide, { ...shared, close: () => setRoute("home") })
+        : h(Home, {
+            ...shared,
+            back,
+            openGuide: () => setRoute("guide"),
+            openSports: () => setRoute("sports")
+          }),
+    (playing || status) &&
+      h("p", { role: "status", class: "ltv-toast" }, playing ? "Opening channel…" : status),
     error &&
       h(
         "div",
-        { role: "alert" },
+        { role: "alert", class: "ltv-alert" },
         h("p", null, error),
-        !sources.length && h(AccessRequest),
+        !ready && h(AccessRequest),
         h(
           "button",
           {
+            type: "button",
+            class: "ltv-chip",
             onClick: () => {
-              setSports(false);
-              selectGroup("");
-              setSource("");
+              setError("");
               setSources([]);
               setStatus("Loading sources…");
               setRetry(retry + 1);
             }
           },
-          "Reload sources"
-        )
-      ),
-    !sports &&
-      h(
-        "div",
-        { class: "channels" },
-        channels
-          .slice(0, limit)
-          .map((channel) =>
-            h(
-              "button",
-              { key: channel.id, disabled: playing, onClick: () => tune(channel) },
-              [channel.number, channel.name].filter(Boolean).join(" · ")
-            )
-          )
-      ),
-    !sports &&
-      channels.length > limit &&
-      h("button", { onClick: () => setLimit(limit + 60) }, "Show more channels")
+          ready ? "Reload" : "Reload sources"
+        ),
+        ready &&
+          h("button", { type: "button", class: "ltv-chip", onClick: () => setError("") }, "Dismiss")
+      )
   );
 }
 
@@ -214,7 +241,7 @@ export function mount(container, { getToken, ...controls }) {
   const controller = new AbortController();
   const { signal } = controller;
   render(
-    h(Guide, {
+    h(App, {
       api: createClient(getToken, signal, { profile: controls.profile }),
       signal,
       ...controls

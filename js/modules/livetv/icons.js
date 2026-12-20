@@ -1,0 +1,71 @@
+// Live TV / Sports features modelled on Nuvio+IPTV by homelessbrian (GPL-3.0) — see docs/livetv-module.md
+import { h } from "preact";
+
+// Simple 24px stroke glyphs drawn for this module.
+const paths = {
+  back: "M15 5l-7 7 7 7",
+  next: "M9 5l7 7-7 7",
+  down: "M6 9l6 6 6-6",
+  search: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5L20 20",
+  guide: "M4 6h16M4 12h16M4 18h16",
+  sports:
+    "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7.5l4 3-1.5 4.5h-5L8 10.5zM12 3v4.5M20.5 10l-4.5.5M17 19l-2.5-4M7 19l2.5-4M3.5 10l4.5.5",
+  history: "M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4M12 8v4l3 2",
+  star: "M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8L12 16.9l-5.3 2.7 1-5.8-4.2-4.1 5.9-.9z",
+  tv: "M3 6h18v12H3zM8 21h8M10.5 9.5l4 2.5-4 2.5z",
+  news: "M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2M7 9h7M7 13h7M7 16h4",
+  kids: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM9 10h.01M15 10h.01M9 14.5c1.5 1.5 4.5 1.5 6 0",
+  movie: "M4 6h16v12H4zM4 10h16M8 6l-1 4M13 6l-1 4M18 6l-1 4",
+  music:
+    "M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM19 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z",
+  explore: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM15.5 8.5l-2 5-5 2 2-5z",
+  home: "M4 11l8-7 8 7M6 9.5V20h12V9.5",
+  list: "M4 7h11M4 12h8M4 17h5M17 10v10M14 17l3 3 3-3",
+  refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
+  eye: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+  eyeOff:
+    "M3 3l18 18M10.6 6.1A9.6 9.6 0 0 1 12 6c6 0 9.5 6 9.5 6a16 16 0 0 1-2.9 3.5M6.6 6.6C3.9 8.3 2.5 12 2.5 12S6 18.5 12 18.5c1.6 0 3-.4 4.2-1.1",
+  bell: "M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0",
+  now: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3.5 2",
+  close: "M6 6l12 12M18 6L6 18"
+};
+
+export function Icon({ name, size = 24, fill = false }) {
+  return h(
+    "svg",
+    {
+      class: "ltv-icon",
+      width: size,
+      height: size,
+      viewBox: "0 0 24 24",
+      "aria-hidden": "true",
+      fill: fill ? "currentColor" : "none",
+      stroke: "currentColor",
+      "stroke-width": 2,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round"
+    },
+    h("path", { d: paths[name] })
+  );
+}
+
+/** Desktop-style group glyph picked from the group's name. */
+export function groupIcon(group) {
+  if (group.id === "@recent") return "history";
+  if (group.id === "@favorites") return "star";
+  const t = String(group.name || "").toLowerCase();
+  const has = (...words) => words.some((w) => t.includes(w));
+  if (has("news")) return "news";
+  if (
+    /sport|football|soccer|nfl|nba|nhl|mlb|espn|golf|tennis|racing|fight|ufc|boxing|cricket|rugby|league/.test(
+      t
+    )
+  )
+    return "sports";
+  if (has("kid", "child", "cartoon", "family", "junior")) return "kids";
+  if (has("movie", "cinema", "film", "vod")) return "movie";
+  if (has("music", "radio", "mtv")) return "music";
+  if (has("doc", "nature", "science", "history", "discovery", "travel")) return "explore";
+  if (has("local", "regional")) return "home";
+  return "tv";
+}
