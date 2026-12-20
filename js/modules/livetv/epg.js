@@ -6,12 +6,6 @@ export const HOUR = 60 * MINUTE;
 export const MAX_WINDOW = 12 * HOUR;
 export const MAX_GUIDE_IDS = 200;
 
-export function toMs(value) {
-  if (typeof value === "number") return value;
-  const n = Number(value);
-  return Number.isFinite(n) && String(value).trim() !== "" ? n : Date.parse(value);
-}
-
 export const slotStart = (ms) => Math.floor(ms / SLOT) * SLOT;
 
 /** A guide request window aligned to half hours, starting `back` slots before now, never over 12 h. */
@@ -26,15 +20,11 @@ export function slots({ from, to }) {
   return list;
 }
 
-/** Sorts each channel's programmes and drops rows without a usable time range. */
+/** Programmes carry epoch-ms start/end; sort each channel and drop empty ranges. */
 export function normalizeGuide(raw) {
   const out = {};
   for (const [id, rows] of Object.entries(raw || {})) {
-    if (!Array.isArray(rows)) continue;
-    out[id] = rows
-      .map((p) => ({ ...p, start: toMs(p.start), end: toMs(p.end ?? p.stop) }))
-      .filter((p) => Number.isFinite(p.start) && p.end > p.start)
-      .sort((a, b) => a.start - b.start);
+    out[id] = rows.filter((p) => p.end > p.start).sort((a, b) => a.start - b.start);
   }
   return out;
 }
@@ -71,35 +61,43 @@ export function clock(ms) {
   return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
-const recentKey = (profile) => `livetv:recent:${profile ?? "default"}`;
 const keep = ({ id, name, number, logo, groupId }) => ({ id, name, number, logo, groupId });
 
-export function readRecent(storage, profile) {
+function readList(storage, key) {
   try {
-    const rows = JSON.parse(storage.getItem(recentKey(profile)) || "[]");
+    const rows = JSON.parse(storage.getItem(key) || "[]");
     return Array.isArray(rows) ? rows.filter((r) => r && typeof r.id === "string") : [];
   } catch {
     return [];
   }
 }
-
-/** Moves the channel to the front, de-duplicated and capped. Storage errors leave the list in memory. */
-export function pushRecent(storage, profile, channel, max = 20) {
-  const rows = [keep(channel), ...readRecent(storage, profile).filter((r) => r.id !== channel.id)];
-  const list = rows.slice(0, max);
+function writeList(storage, key, list) {
   try {
-    storage.setItem(recentKey(profile), JSON.stringify(list));
+    storage.setItem(key, JSON.stringify(list));
   } catch {
     // Private mode or full storage: the list simply is not kept.
   }
   return list;
 }
+const recentKey = (profile) => `livetv:recent:${profile ?? "default"}`;
+const favoriteKey = (profile) => `livetv:favorites:${profile ?? "default"}`;
 
-/** Favourites may arrive as IDs or channel objects. */
-export function favoriteIds(rows) {
-  return new Set(
-    (Array.isArray(rows) ? rows : [])
-      .map((r) => (typeof r === "string" ? r : r?.channelId || r?.id))
-      .filter((id) => typeof id === "string")
-  );
+export const readRecent = (storage, profile) => readList(storage, recentKey(profile));
+
+/** Moves the channel to the front, de-duplicated and capped. */
+export function pushRecent(storage, profile, channel, max = 20) {
+  const rest = readRecent(storage, profile).filter((r) => r.id !== channel.id);
+  return writeList(storage, recentKey(profile), [keep(channel), ...rest].slice(0, max));
+}
+
+/**
+ * The server keeps favourite IDs only. Channel details for them are cached per profile so the
+ * Favorites group can list channels from groups not opened yet; IDs no longer favourite drop out.
+ */
+export function favoriteChannels(storage, profile, ids, seen = []) {
+  const known = new Map(readList(storage, favoriteKey(profile)).map((c) => [c.id, c]));
+  for (const c of seen) if (ids.has(c.id)) known.set(c.id, keep(c));
+  const list = [...ids].map((id) => known.get(id)).filter(Boolean);
+  const changed = list.length !== known.size || seen.some((c) => ids.has(c.id));
+  return changed ? writeList(storage, favoriteKey(profile), list) : list;
 }

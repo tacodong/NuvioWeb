@@ -6,7 +6,7 @@ import {
   MINUTE,
   SLOT,
   chunks,
-  favoriteIds,
+  favoriteChannels,
   guideWindow,
   minutesLeft,
   normalizeGuide,
@@ -37,17 +37,15 @@ test("guide windows align to half hours and never exceed twelve hours", () => {
 test("now/next, progress and minutes left follow the programme clock", () => {
   const guide = normalizeGuide({
     a: [
-      { id: "2", title: "Later", start: String(base + HOUR), end: base + 2 * HOUR },
-      { id: "1", title: "Now", start: new Date(base).toISOString(), end: base + HOUR },
+      { id: "2", title: "Later", start: base + HOUR, end: base + 2 * HOUR },
+      { id: "1", title: "Now", start: base, end: base + HOUR },
       { id: "bad", title: "Broken", start: base, end: base }
-    ],
-    b: "not a list"
+    ]
   });
   assert.deepEqual(
     guide.a.map((p) => p.id),
     ["1", "2"]
   );
-  assert.equal(guide.b, undefined);
   const at = base + 15 * MINUTE;
   const { now, next } = nowNext(guide.a, at);
   assert.equal(now.id, "1");
@@ -102,7 +100,21 @@ test("recently watched is per profile, de-duplicated, capped and storage-safe", 
     }
   };
   assert.equal(pushRecent(full, 1, { id: "x" }).length, 1);
-  assert.deepEqual([...favoriteIds(["a", { channelId: "b" }, { id: "c" }, 4])], ["a", "b", "c"]);
+});
+
+test("favourite channel details are cached per profile and follow the server's IDs", () => {
+  const data = new Map();
+  const storage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
+  const ids = new Set(["a", "b"]);
+  assert.deepEqual(favoriteChannels(storage, 1, ids), []);
+  favoriteChannels(storage, 1, ids, [
+    { id: "a", name: "A", url: "secret" },
+    { id: "z", name: "Z" }
+  ]);
+  assert.deepEqual(favoriteChannels(storage, 1, ids), [{ id: "a", name: "A" }]);
+  assert.deepEqual(favoriteChannels(storage, 1, new Set(["b"])), []);
+  assert.deepEqual(favoriteChannels(storage, 1, ids), []);
+  assert.deepEqual(favoriteChannels(storage, 2, ids), []);
 });
 
 test("guide and favourites requests are bounded and profile-scoped", async () => {
@@ -112,6 +124,7 @@ test("guide and favourites requests are bounded and profile-scoped", async () =>
     profile: 7,
     request: async (url, opts) => {
       calls.push({ url, ...opts });
+      if (url.includes("/logo/")) return new Response(new Blob(["png"]));
       return opts.method === "GET" ? Response.json({}) : new Response(null, { status: 204 });
     }
   });
@@ -126,6 +139,12 @@ test("guide and favourites requests are bounded and profile-scoped", async () =>
   assert.equal(calls[1].headers["X-Nuvio-Profile"], "7");
   assert.equal(calls[2].method, "DELETE");
   assert.equal(calls[3].url, "/api/livetv/channels?q=news");
+  const logo = await client.logo("/api/livetv/logo/0123456789abcdefghij_-");
+  assert.equal(calls[4].url, "/api/livetv/logo/0123456789abcdefghij_-");
+  assert.equal(calls[4].headers.Authorization, "Bearer t");
+  assert.ok(logo instanceof Blob);
+  for (const bad of ["https://example.org/x.png", "/api/livetv/logo/../sources", null])
+    assert.throws(() => client.logo(bad), /Invalid logo/);
   assert.throws(() => client.guide([], 1, 2), /Invalid/);
   assert.throws(() => client.guide(["a"], 0, 13 * HOUR), /Invalid/);
   assert.throws(() => client.guide(Array(201).fill("a"), 0, 1), /Invalid/);

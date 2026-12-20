@@ -11,7 +11,7 @@ export function createClient(
   signal,
   { request = fetch, origin = location.origin, profile } = {}
 ) {
-  async function api(path, body, method = body ? "POST" : "GET") {
+  async function api(path, body, method = body ? "POST" : "GET", read = "json") {
     const token = await getToken();
     if (!token) throw new Error("Sign in to watch Live TV.");
     const response = await request(`/api/livetv/${path}`, {
@@ -25,7 +25,7 @@ export function createClient(
       credentials: "same-origin",
       mode: "same-origin",
       redirect: "error",
-      cache: "no-store",
+      cache: read === "blob" ? "default" : "no-store",
       signal
     });
     if (!response.ok) {
@@ -37,23 +37,25 @@ export function createClient(
         });
       throw new Error("Live TV is unavailable. Try again.");
     }
+    if (read === "blob") return response.blob();
     return response.status === 204 ? null : response.json();
   }
   return {
     sources: () => api("sources"),
     groups: () => api("groups"),
-    channels: (groupId, q) =>
-      api(
-        q
-          ? `channels?${new URLSearchParams(groupId ? { groupId, q } : { q })}`
-          : `channels?groupId=${encodeURIComponent(groupId)}`
-      ),
+    channels: (groupId, q) => api(`channels?${new URLSearchParams(q ? { q } : { groupId })}`),
     guide(channelIds, from, to) {
       if (!channelIds.length || channelIds.length > 200 || to - from > 12 * 3600000 || to <= from)
         throw new Error("Invalid guide window");
       return api(`guide?${new URLSearchParams({ channelIds: channelIds.join(","), from, to })}`);
     },
     favorites: () => api("favorites"),
+    /** Logos sit behind the bearer API, so an <img> cannot load them directly. */
+    logo(path) {
+      const m = /^\/api\/livetv\/(logo\/[\w-]{22})$/.exec(path || "");
+      if (!m) throw new Error("Invalid logo");
+      return api(m[1], undefined, "GET", "blob");
+    },
     favorite: (channelId, enabled) =>
       api(`favorites/${encodeURIComponent(channelId)}`, undefined, enabled ? "PUT" : "DELETE"),
     context: (range) => api(`sports/context?${new URLSearchParams(range)}`),

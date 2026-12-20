@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { clock, guideWindow, minutesLeft, nowNext, place, progress, slots } from "./epg.js";
 import {
   Bar,
+  EMPTY,
   GroupRail,
   IconButton,
   Logo,
@@ -107,7 +108,14 @@ export function TvGuide({ api, catalog, close, tune, playing }) {
   const [selected, setSelected] = useState(null);
   const scroller = useRef(null);
   const win = guideWindow(now, { back: 1, hours: HOURS, shift });
-  const { rows, status, error } = useChannels(api, group?.id, "", virtual, remember);
+  const { rows, status, error } = useChannels(
+    api,
+    group?.id,
+    "",
+    virtual,
+    remember,
+    EMPTY[group?.id]
+  );
   const shown = rows.slice(0, limit);
   const guide = useGuide(api, shown, win.from, win.to);
   const channel = selected?.channel || shown[0];

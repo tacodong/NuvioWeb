@@ -218,7 +218,8 @@ function Section({ title, mark, subtitle, games, action, ...card }) {
 
 function Hero({ games, hide, follows, open, now }) {
   const [index, setIndex] = useState(0);
-  if (!games.length) return h("div", { class: "lsp-hero lsp-hero-empty" }, "No featured games.");
+  if (!games.length)
+    return h("div", { class: "lsp-hero lsp-hero-empty" }, "No upcoming games to feature.");
   const game = games[Math.min(index, games.length - 1)];
   const scores = !hide && ["live", "final"].includes(game.state);
   const [a, b] = game.teams;
@@ -424,9 +425,11 @@ export function SportsHub({ api, bindBack, profile, getAccount, close, ...contro
       const ids = [...new Set((context.follows || []).map((f) => f.leagueId))].filter(
         hasScoreboard
       );
-      const list = (ids.length ? ids : [league]).slice(0, 6);
+      // Followed leagues only, a few days back for results and the coming week.
+      if (!ids.length) return league ? board(league, today, today) : [];
+      const list = ids.slice(0, 4);
       const rows = await Promise.all(
-        list.map((id) => board(id, shiftDay(today, -7), shiftDay(today, 6)))
+        list.map((id) => board(id, shiftDay(today, -3), shiftDay(today, 6)))
       );
       return rows.flat();
     }

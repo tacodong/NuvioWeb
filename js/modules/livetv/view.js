@@ -4,11 +4,12 @@ import { SportsHub } from "./hub.js";
 import { h, render } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { createClient } from "./api.js";
-import { favoriteIds, pushRecent, readRecent } from "./epg.js";
+import { favoriteChannels, pushRecent, readRecent } from "./epg.js";
 import { FAVORITES, RECENT } from "./parts.js";
 import { Home } from "./home.js";
 import { TvGuide } from "./tvguide.js";
 import { styles } from "./styles.js";
+import { releaseLogos, setLogoClient } from "./logos.js";
 
 const VIEW_KEY = "livetv:view";
 function remembered() {
@@ -62,7 +63,7 @@ function moveFocus(event) {
   best.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 }
 
-function App({ api, signal, back, play, bindBack, profile, ...controls }) {
+function App({ api, signal, back, play, bindBack, profile, hostNavigation, ...controls }) {
   const saved = useMemo(remembered, []);
   const [route, setRoute] = useState(saved.route || "home");
   const [sources, setSources] = useState([]);
@@ -71,13 +72,19 @@ function App({ api, signal, back, play, bindBack, profile, ...controls }) {
   const [groupId, setGroupId] = useState(saved.group || "");
   const [recent, setRecent] = useState(() => readRecent(localStorage, profile));
   const [favorites, setFavorites] = useState(new Set());
+  const [favoriteRows, setFavoriteRows] = useState([]);
+  // Channel loads finish after renders, so they read the current favourites from a ref.
+  const favoritesRef = useRef(favorites);
+  favoritesRef.current = favorites;
+  const updateFavorites = (ids, seen = []) => {
+    setFavorites(ids);
+    setFavoriteRows(favoriteChannels(localStorage, profile, ids, seen));
+  };
   const [status, setStatus] = useState("Loading sources…");
   const [error, setError] = useState("");
   const [playing, setPlaying] = useState(false);
   const [retry, setRetry] = useState(0);
   const [childBack, setChildBack] = useState(null);
-  const seen = useRef(new Map()).current;
-  const [, setSeenTick] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -102,12 +109,7 @@ function App({ api, signal, back, play, bindBack, profile, ...controls }) {
       }
       api
         .favorites()
-        .then((rows) => {
-          if (!active) return;
-          for (const row of Array.isArray(rows) ? rows : [])
-            if (row && typeof row === "object" && row.name) seen.set(row.channelId || row.id, row);
-          setFavorites(favoriteIds(rows));
-        })
+        .then((ids) => active && updateFavorites(new Set(ids)))
         .catch(() => {});
     }
     void load();
@@ -129,25 +131,25 @@ function App({ api, signal, back, play, bindBack, profile, ...controls }) {
   }, [route, childBack]);
   useEffect(() => () => bindBack(null), []);
 
-  const favoriteRows = [...favorites].map((id) => seen.get(id)).filter(Boolean);
   const virtualGroups = [
     recent.length && { id: RECENT, name: "Recently watched", channelCount: recent.length },
-    favoriteRows.length && { id: FAVORITES, name: "Favorites", channelCount: favoriteRows.length }
+    favorites.size && { id: FAVORITES, name: "Favorites", channelCount: favorites.size }
   ].filter(Boolean);
   const sourceGroups = allGroups.filter((g) => g.sourceId === source);
   const groups = [...virtualGroups, ...sourceGroups];
-  const group = groups.find((g) => g.id === groupId) || groups[0];
+  const group =
+    groups.find((g) => g.id === groupId) ||
+    groups.find((g) => g.id !== FAVORITES || favoriteRows.length);
   const virtual = group?.id === RECENT ? recent : group?.id === FAVORITES ? favoriteRows : null;
 
   async function toggleFavorite(channel) {
     const on = !favorites.has(channel.id);
-    seen.set(channel.id, channel);
     try {
       await api.favorite(channel.id, on);
-      const next = new Set(favorites);
+      const next = new Set(favoritesRef.current);
       if (on) next.add(channel.id);
       else next.delete(channel.id);
-      setFavorites(next);
+      updateFavorites(next, [channel]);
     } catch (e) {
       setError(e.message);
     }
@@ -178,9 +180,8 @@ function App({ api, signal, back, play, bindBack, profile, ...controls }) {
     selectGroup: setGroupId,
     virtual,
     remember: (rows) => {
-      for (const row of rows) seen.set(row.id, row);
-      if (rows.some((row) => favorites.has(row.id) && !favoriteRows.includes(row)))
-        setSeenTick((t) => t + 1);
+      const ids = favoritesRef.current;
+      if (rows.some((row) => ids.has(row.id))) updateFavorites(ids, rows);
     },
     favorites,
     toggleFavorite
@@ -189,7 +190,7 @@ function App({ api, signal, back, play, bindBack, profile, ...controls }) {
   const shared = { api, catalog, tune, playing };
   return h(
     "main",
-    { class: "ltv", onKeyDown: moveFocus },
+    { class: hostNavigation ? "ltv has-nav" : "ltv", onKeyDown: moveFocus },
     h("style", null, styles),
     route === "sports" && ready
       ? h(SportsHub, {
@@ -203,18 +204,20 @@ function App({ api, signal, back, play, bindBack, profile, ...controls }) {
         })
       : route === "guide" && ready
         ? h(TvGuide, { ...shared, close: () => setRoute("home") })
-        : h(Home, {
-            ...shared,
-            back,
-            openGuide: () => setRoute("guide"),
-            openSports: () => setRoute("sports")
-          }),
+        : error && !ready
+          ? h("h1", { class: "ltv-title" }, "Live TV")
+          : h(Home, {
+              ...shared,
+              back: hostNavigation ? null : back,
+              openGuide: () => setRoute("guide"),
+              openSports: () => setRoute("sports")
+            }),
     (playing || status) &&
       h("p", { role: "status", class: "ltv-toast" }, playing ? "Opening channel…" : status),
     error &&
       h(
         "div",
-        { role: "alert", class: "ltv-alert" },
+        { role: "alert", class: ready ? "ltv-alert" : "ltv-alert ltv-alert-page" },
         h("p", null, error),
         !ready && h(AccessRequest),
         h(
@@ -240,9 +243,11 @@ function App({ api, signal, back, play, bindBack, profile, ...controls }) {
 export function mount(container, { getToken, ...controls }) {
   const controller = new AbortController();
   const { signal } = controller;
+  const api = createClient(getToken, signal, { profile: controls.profile });
+  setLogoClient(api);
   render(
     h(App, {
-      api: createClient(getToken, signal, { profile: controls.profile }),
+      api,
       signal,
       ...controls
     }),
@@ -251,5 +256,6 @@ export function mount(container, { getToken, ...controls }) {
   return () => {
     controller.abort();
     render(null, container);
+    releaseLogos();
   };
 }

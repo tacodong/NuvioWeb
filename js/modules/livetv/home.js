@@ -5,6 +5,7 @@ import { Icon } from "./icons.js";
 import { clock, guideWindow, nowNext, progress } from "./epg.js";
 import {
   Bar,
+  EMPTY,
   GroupRail,
   IconButton,
   Logo,
@@ -66,7 +67,14 @@ export function Home({ api, catalog, back, openGuide, openSports, tune, playing 
   const [limit, setLimit] = useState(60);
   const now = useNow();
   const q = searching ? query.trim() : "";
-  const { rows, status, error } = useChannels(api, group?.id, q, q ? null : virtual, remember);
+  const { rows, status, error } = useChannels(
+    api,
+    group?.id,
+    q,
+    q ? null : virtual,
+    remember,
+    EMPTY[group?.id]
+  );
   const shown = rows.slice(0, limit);
   const { from, to } = guideWindow(now, { back: 1, hours: 4 });
   const guide = useGuide(api, shown, from, to);
@@ -81,7 +89,7 @@ export function Home({ api, catalog, back, openGuide, openSports, tune, playing 
     h(
       "header",
       { class: "ltv-head" },
-      h(IconButton, { icon: "back", label: "Back", onClick: back }),
+      back && h(IconButton, { icon: "back", label: "Back", onClick: back }),
       h("h1", { class: "ltv-title" }, "Live TV")
     ),
     h(

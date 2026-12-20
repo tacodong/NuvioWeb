@@ -1,32 +1,63 @@
 // Live TV / Sports features modelled on Nuvio+IPTV by homelessbrian (GPL-3.0) — see docs/livetv-module.md
 import { h } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { cachedLogo, loadLogo } from "./logos.js";
 import { Icon, groupIcon } from "./icons.js";
 import { chunks, normalizeGuide } from "./epg.js";
 
 export const RECENT = "@recent";
 export const FAVORITES = "@favorites";
+export const EMPTY = {
+  [RECENT]: "Channels you watch appear here.",
+  [FAVORITES]:
+    "Star a channel to add it. Favourites from other devices appear once you open their group here."
+};
 
 export function count(group) {
-  const n = group.channelCount ?? group.count ?? group.channels;
-  return Number.isFinite(n) ? `${n} ${n === 1 ? "channel" : "channels"}` : "";
+  const n = group.channelCount;
+  return Number.isFinite(n) ? `${n.toLocaleString()} ${n === 1 ? "channel" : "channels"}` : "";
+}
+
+function initials(channel) {
+  const words = String(channel.name || "")
+    .replace(/^[A-Z]{2,3}\s*[:|]\s*/, "")
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean);
+  const text = words.length > 1 ? words.map((w) => w[0]).join("") : words[0] || "TV";
+  return text.slice(0, 3).toUpperCase();
 }
 
 export function Logo({ channel, wide }) {
-  const [failed, setFailed] = useState(false);
-  const src = typeof channel.logo === "string" && /^(https:|\/)/.test(channel.logo) && channel.logo;
+  const path = channel.logo;
+  const [src, setSrc] = useState(() => (path ? cachedLogo(path) : null));
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!path || src !== undefined) return;
+    let active = true;
+    const node = ref.current;
+    const start = () => loadLogo(path).then((url) => active && setSrc(url));
+    if (typeof IntersectionObserver !== "function") {
+      start();
+      return () => (active = false);
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        observer.disconnect();
+        start();
+      },
+      { rootMargin: "300px" }
+    );
+    observer.observe(node);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [path]);
   return h(
     "span",
-    { class: `ltv-logo${wide ? " ltv-logo-tall" : ""}` },
-    src && !failed
-      ? h("img", {
-          src,
-          alt: "",
-          loading: "lazy",
-          referrerPolicy: "no-referrer",
-          onError: () => setFailed(true)
-        })
-      : h("b", null, channel.number ?? String(channel.name || "?").slice(0, 3))
+    { ref, class: `ltv-logo${wide ? " ltv-logo-tall" : ""}` },
+    src ? h("img", { src, alt: "" }) : h("b", null, initials(channel))
   );
 }
 
@@ -78,9 +109,26 @@ export function SourcePill({ sources, source, setSource, groups, disabled }) {
 }
 
 export function GroupRail({ groups, selected, select, compact }) {
+  const ref = useRef(null);
+  // Keep the selected group in view inside the rail's own scroll area (not the page).
+  useEffect(() => {
+    const rail = ref.current;
+    const item = rail && rail.querySelector('[aria-current="true"]');
+    if (!item) return;
+    const horizontal = rail.scrollWidth > rail.clientWidth + 1;
+    const [start, size, view, pos] = horizontal
+      ? [item.offsetLeft, item.offsetWidth, rail.clientWidth, "scrollLeft"]
+      : [item.offsetTop, item.offsetHeight, rail.clientHeight, "scrollTop"];
+    if (start < rail[pos] || start + size > rail[pos] + view)
+      rail[pos] = Math.max(0, start - (view - size) / 2);
+  }, [selected, groups.length]);
   return h(
     "nav",
-    { class: `ltv-rail${compact ? " ltv-rail-compact" : ""}`, "aria-label": "Channel groups" },
+    {
+      ref,
+      class: `ltv-rail${compact ? " ltv-rail-compact" : ""}`,
+      "aria-label": "Channel groups"
+    },
     groups.map((g) =>
       h(
         "button",
@@ -104,12 +152,12 @@ export function GroupRail({ groups, selected, select, compact }) {
 }
 
 /** Channels of a real group, a search, or one of the local virtual groups. */
-export function useChannels(api, groupId, query, virtual, remember) {
+export function useChannels(api, groupId, query, virtual, remember, emptyText = "") {
   const [state, setState] = useState({ rows: [], status: "", error: "" });
   const virtualKey = virtual && virtual.map((c) => c.id).join(",");
   useEffect(() => {
     if (virtual) {
-      setState({ rows: virtual, status: virtual.length ? "" : "Nothing here yet.", error: "" });
+      setState({ rows: virtual, status: virtual.length ? "" : emptyText, error: "" });
       return;
     }
     if (!groupId && !query) return;

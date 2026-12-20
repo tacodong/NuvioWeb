@@ -67,6 +67,21 @@ test("scoreboard requests are anonymous, deduplicated and restricted to the cata
     await assert.rejects(scoreboard(name, day, day, null, request));
   assert.equal(count, 1);
 });
+test("a multi-day span is fetched one day at a time and survives a failed day", async () => {
+  const dates = [];
+  const request = async (url) => {
+    const d = url.searchParams.get("dates");
+    dates.push(d);
+    if (d === "20260202") return new Response("bad", { status: 400 });
+    return Response.json({ events: d === "20260201" ? [event] : [] });
+  };
+  const rows = await scoreboard(league, "2026-01-31", "2026-02-03", null, request);
+  assert.deepEqual(dates.sort(), ["20260131", "20260201", "20260202", "20260203"]);
+  assert.equal(rows.length, 1);
+  await assert.rejects(
+    scoreboard(league, day, day, null, async () => new Response("x", { status: 400 }))
+  );
+});
 test("matched rows contain only contractual fields, not scores or source metadata", async () => {
   const game = await parseEvent(event, league);
   assert.equal(game.state, "live");

@@ -4,6 +4,12 @@ import { ProfileManager } from "../../core/profile/profileManager.js";
 import { AuthManager } from "../../core/auth/authManager.js";
 import { SessionStore } from "../../core/storage/sessionStore.js";
 import { ScreenUtils } from "../../ui/navigation/screen.js";
+import { Platform } from "../../platform/index.js";
+import {
+  bindDesktopNavigationEvents,
+  renderDesktopNavigation
+} from "../../ui/components/desktopNavigation.js";
+import { getSidebarProfileState } from "../../ui/components/sidebarNavigation.js";
 
 async function getToken() {
   if (SessionStore.isAnonymousSession || !(await AuthManager.refreshSessionIfNeeded())) return null;
@@ -19,12 +25,26 @@ export function createLiveTvScreen(getRouter) {
       this.container = container;
       document.getElementById("app").appendChild(container);
       ScreenUtils.show(container);
-      container.textContent = "Loading Live TV…";
+      // The browser shell's floating navigation, as the other root screens draw it.
+      const browser = Platform.isBrowser();
+      const nav = document.createElement("div");
+      const root = document.createElement("div");
+      root.className = "livetv-root";
+      root.textContent = "Loading Live TV…";
+      container.append(nav, root);
+      const drawNav = (profile) => {
+        if (!browser || this.container !== container) return;
+        nav.innerHTML = renderDesktopNavigation({ selectedRoute: "liveTv", profile });
+        bindDesktopNavigationEvents(container);
+      };
+      drawNav(null);
+      if (browser) getSidebarProfileState().then(drawNav, () => {});
       try {
         const { mount } = await import("/livetv.bundle.js");
         if (this.container !== container) return;
-        container.textContent = "";
-        this.unmount = mount(container, {
+        root.textContent = "";
+        this.unmount = mount(root, {
+          hostNavigation: browser,
           getToken,
           loadHls: () => loadStreamingLibs({ dash: false }),
           bindBack: (handler) => {
@@ -43,11 +63,11 @@ export function createLiveTvScreen(getRouter) {
             })
         });
       } catch {
-        container.textContent = "Live TV could not load. ";
+        root.textContent = "Live TV could not load. ";
         const back = document.createElement("button");
         back.textContent = "Go back";
         back.onclick = () => getRouter().back();
-        container.appendChild(back);
+        root.appendChild(back);
       }
     },
     consumeBackRequest() {

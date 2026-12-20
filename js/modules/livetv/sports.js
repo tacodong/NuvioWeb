@@ -145,24 +145,38 @@ export async function scoreboard(leagueId, from, to, signal, request = fetch) {
   )
     throw new Error("Unsupported scoreboard");
   const panel = leagueId === "cricket/panel";
-  const url = new URL(
+  // The public feed rejects multi-day ranges, so a span is fetched one day at a time
+  // (at most 15 days, four requests in flight).
+  const days = [];
+  for (let day = from; day <= to && days.length < 15; day = shiftDay(day, 1)) days.push(day);
+  const pages = [];
+  for (let i = 0; i < days.length; i += 4) {
+    pages.push(
+      ...(await Promise.allSettled(
+        days.slice(i, i + 4).map((day) => {
+          const url = new URL(
+            panel
+              ? "https://site.web.api.espn.com/apis/site/v2/sports/cricket/scorepanel"
+              : `https://site.api.espn.com/apis/site/v2/sports/${leagueId}/scoreboard`
+          );
+          url.searchParams.set("dates", day.replaceAll("-", ""));
+          url.searchParams.set("limit", "500");
+          return publicFeed(url, signal, request);
+        })
+      ))
+    );
+    if (signal?.aborted) throw new Error("Aborted");
+  }
+  const loaded = pages.filter((p) => p.status === "fulfilled").map((p) => p.value);
+  if (!loaded.length) throw pages[0]?.reason || new Error("Schedule unavailable");
+  const events = loaded.flatMap((data) =>
     panel
-      ? "https://site.web.api.espn.com/apis/site/v2/sports/cricket/scorepanel"
-      : `https://site.api.espn.com/apis/site/v2/sports/${leagueId}/scoreboard`
+      ? (data.scores || [])
+          .flatMap((s) => s.events || [])
+          .filter((e) => /^(Test|ODI|T20I)$/i.test(e.competitions?.[0]?.class?.generalClassCard))
+      : data.events || []
   );
-  url.searchParams.set(
-    "dates",
-    [...new Set([from, to])].map((day) => day.replaceAll("-", "")).join("-")
-  );
-  url.searchParams.set("limit", "500");
-  const data = await publicFeed(url, signal, request);
-  const events = panel
-    ? data.scores
-        ?.flatMap((s) => s.events || [])
-        .filter((e) => /^(Test|ODI|T20I)$/i.test(e.competitions?.[0]?.class?.generalClassCard))
-    : data.events;
-  if (!Array.isArray(events)) throw new Error("Schedule unavailable");
-  const games = await Promise.all(events.slice(0, 500).map((e) => parseEvent(e, leagueId)));
+  const games = await Promise.all(events.slice(0, 1500).map((e) => parseEvent(e, leagueId)));
   return [
     ...new Map(
       games
