@@ -1,0 +1,179 @@
+// Live TV / Sports features modelled on Nuvio+IPTV by homelessbrian (GPL-3.0) — see docs/livetv-module.md
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  HOUR,
+  MINUTE,
+  SLOT,
+  chunks,
+  favoriteIds,
+  guideWindow,
+  minutesLeft,
+  normalizeGuide,
+  nowNext,
+  place,
+  progress,
+  pushRecent,
+  readRecent,
+  slots
+} from "./epg.js";
+import { createClient } from "./api.js";
+import { bandColor, leagueTable, statusText } from "./sports.js";
+
+const base = Date.UTC(2026, 11, 20, 4, 0);
+
+test("guide windows align to half hours and never exceed twelve hours", () => {
+  const now = base + 17 * MINUTE;
+  assert.deepEqual(guideWindow(now), { from: base, to: base + 4 * HOUR });
+  assert.deepEqual(guideWindow(now, { back: 1, hours: 6, shift: -2 }), {
+    from: base - SLOT - 2 * HOUR,
+    to: base - SLOT + 4 * HOUR
+  });
+  const wide = guideWindow(now, { hours: 30 });
+  assert.equal(wide.to - wide.from, 12 * HOUR);
+  assert.equal(slots({ from: base, to: base + 2 * HOUR }).length, 4);
+});
+
+test("now/next, progress and minutes left follow the programme clock", () => {
+  const guide = normalizeGuide({
+    a: [
+      { id: "2", title: "Later", start: String(base + HOUR), end: base + 2 * HOUR },
+      { id: "1", title: "Now", start: new Date(base).toISOString(), end: base + HOUR },
+      { id: "bad", title: "Broken", start: base, end: base }
+    ],
+    b: "not a list"
+  });
+  assert.deepEqual(
+    guide.a.map((p) => p.id),
+    ["1", "2"]
+  );
+  assert.equal(guide.b, undefined);
+  const at = base + 15 * MINUTE;
+  const { now, next } = nowNext(guide.a, at);
+  assert.equal(now.id, "1");
+  assert.equal(next.id, "2");
+  assert.equal(progress(now, at), 0.25);
+  assert.equal(minutesLeft(now, at), 45);
+  assert.deepEqual(nowNext(guide.a, base - 1), { now: null, next: guide.a[0] });
+  assert.deepEqual(nowNext([], at), { now: null, next: null });
+  assert.equal(progress(now, base + 2 * HOUR), 1);
+});
+
+test("blocks are clipped to the window and placed by pixels per hour", () => {
+  const win = { from: base, to: base + 2 * HOUR };
+  assert.deepEqual(place({ start: base - HOUR, end: base + 30 * MINUTE }, win, 216), {
+    left: 0,
+    width: 108,
+    clipped: true
+  });
+  assert.deepEqual(place({ start: base + HOUR, end: base + 3 * HOUR }, win, 216), {
+    left: 216,
+    width: 216,
+    clipped: false
+  });
+  assert.equal(place({ start: base + 3 * HOUR, end: base + 4 * HOUR }, win, 216), null);
+  assert.deepEqual(
+    chunks([1, 2, 3, 4, 5], 2).map((c) => c.length),
+    [2, 2, 1]
+  );
+});
+
+test("recently watched is per profile, de-duplicated, capped and storage-safe", () => {
+  const data = new Map();
+  const storage = {
+    getItem: (k) => data.get(k) ?? null,
+    setItem: (k, v) => data.set(k, v)
+  };
+  pushRecent(storage, 1, { id: "a", name: "A", url: "secret" });
+  pushRecent(storage, 1, { id: "b", name: "B" });
+  const list = pushRecent(storage, 1, { id: "a", name: "A" }, 2);
+  assert.deepEqual(
+    list.map((r) => r.id),
+    ["a", "b"]
+  );
+  assert.equal("url" in readRecent(storage, 1)[0], false);
+  assert.deepEqual(readRecent(storage, 2), []);
+  data.set("livetv:recent:3", "{bad json");
+  assert.deepEqual(readRecent(storage, 3), []);
+  const full = {
+    getItem: () => null,
+    setItem: () => {
+      throw new Error("full");
+    }
+  };
+  assert.equal(pushRecent(full, 1, { id: "x" }).length, 1);
+  assert.deepEqual([...favoriteIds(["a", { channelId: "b" }, { id: "c" }, 4])], ["a", "b", "c"]);
+});
+
+test("guide and favourites requests are bounded and profile-scoped", async () => {
+  const calls = [];
+  const client = createClient(() => "t", null, {
+    origin: "https://example.org",
+    profile: 7,
+    request: async (url, opts) => {
+      calls.push({ url, ...opts });
+      return opts.method === "GET" ? Response.json({}) : new Response(null, { status: 204 });
+    }
+  });
+  await client.guide(["a", "b"], 1, 2);
+  await client.favorite("x/y", true);
+  await client.favorite("x", false);
+  await client.channels("", "news");
+  assert.equal(calls[0].url, "/api/livetv/guide?channelIds=a%2Cb&from=1&to=2");
+  assert.equal(calls[0].headers["X-Nuvio-Profile"], undefined);
+  assert.equal(calls[1].url, "/api/livetv/favorites/x%2Fy");
+  assert.equal(calls[1].method, "PUT");
+  assert.equal(calls[1].headers["X-Nuvio-Profile"], "7");
+  assert.equal(calls[2].method, "DELETE");
+  assert.equal(calls[3].url, "/api/livetv/channels?q=news");
+  assert.throws(() => client.guide([], 1, 2), /Invalid/);
+  assert.throws(() => client.guide(["a"], 0, 13 * HOUR), /Invalid/);
+  assert.throws(() => client.guide(Array(201).fill("a"), 0, 1), /Invalid/);
+});
+
+test("sports cards darken bright team colours and describe the game state", () => {
+  assert.equal(bandColor("#000000"), "#010101");
+  assert.equal(bandColor("ffffff"), "#858688");
+  assert.equal(bandColor("nope"), "#2a3140");
+  const game = { start: base, state: "final", detail: "Final" };
+  assert.match(statusText(game, base + 3 * 86400000), /^Final · /);
+  assert.equal(statusText({ ...game, state: "live", detail: "Q3 4:12" }, base), "Q3 4:12");
+  assert.equal(statusText({ ...game, state: "live", detail: "Q3 4:12" }, base, true), "Live");
+  assert.match(statusText({ ...game, state: "upcoming" }, base), /^Today /);
+});
+
+test("league tables rank by win percentage or points", async () => {
+  const entry = (id, name, stats) => ({
+    team: { id, displayName: name, abbreviation: name.slice(0, 3).toUpperCase(), color: "112233" },
+    stats
+  });
+  const feed = {
+    children: [
+      {
+        standings: {
+          entries: [
+            entry(1, "Low", [
+              { name: "winPercent", value: 0.2, displayValue: ".200" },
+              { name: "streak", displayValue: "L2" }
+            ]),
+            entry(2, "High", [
+              { name: "winPercent", value: 0.9, displayValue: ".900" },
+              { name: "gamesBehind", displayValue: "-" }
+            ])
+          ]
+        }
+      }
+    ]
+  };
+  const table = await leagueTable("football/nfl", null, async () => Response.json(feed));
+  assert.deepEqual(table.columns, ["PCT", "GB", "STRK"]);
+  assert.deepEqual(
+    table.rows.map((r) => [r.rank, r.name, ...r.cells]),
+    [
+      [1, "High", ".900", "-", ""],
+      [2, "Low", ".200", "", "L2"]
+    ]
+  );
+  assert.match(table.rows[0].teamKey, /^[\w-]{22}$/);
+  await assert.rejects(leagueTable("guide/wwe", null), /Unsupported/);
+});

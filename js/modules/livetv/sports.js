@@ -75,7 +75,15 @@ export async function parseEvent(event, leagueId) {
   const teams = individual
     ? []
     : (
-        await Promise.all((round.competitors || []).slice(0, 2).map((c) => competitor(c, leagueId)))
+        await Promise.all(
+          // North American listings read "Away at Home"; soccer keeps the feed's home-first order.
+          [...(round.competitors || [])]
+            .slice(0, 2)
+            .sort((a, b) =>
+              sport === "soccer" ? 0 : (b.homeAway === "away") - (a.homeAway === "away")
+            )
+            .map((c) => competitor(c, leagueId))
+        )
       ).filter(Boolean);
   if (!individual && teams.length !== 2) return null;
   const networks = [
@@ -164,13 +172,19 @@ export async function scoreboard(leagueId, from, to, signal, request = fetch) {
   ];
 }
 
-export async function loadSchedule(api, range, games) {
+/**
+ * `games` may be a list or a loader that receives the first context (for its follows).
+ * Only games accepted by `match` are sent to the matcher; the rest keep an empty match list.
+ */
+export async function loadSchedule(api, range, games, { match = () => true } = {}) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const context = await api.context(range);
+    if (typeof games === "function") games = await games(context);
+    const matchable = games.filter(match);
     const matches = {};
     try {
-      for (let offset = 0; offset < games.length; offset += 100) {
-        const batch = games.slice(offset, offset + 100).map(matchRow);
+      for (let offset = 0; offset < matchable.length; offset += 100) {
+        const batch = matchable.slice(offset, offset + 100).map(matchRow);
         const response = await api.match({
           ...range,
           generation: context.generation,
@@ -258,4 +272,80 @@ export async function standings(game, signal, request = fetch) {
       );
     return stats.length ? [`${team.name}: ${stats.join(" · ")}`] : [];
   });
+}
+
+/** Darkens bright team colours so white text stays legible on a band (desktop skin rule). */
+export function bandColor(hex) {
+  const m = /^#?([a-f\d]{6})$/i.exec(hex || "");
+  if (!m) return "#2a3140";
+  const rgb = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  const lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
+  const t = lum > 0.5 ? 0.5 : lum > 0.25 ? 0.25 : 0.08;
+  const base = [11, 12, 16];
+  return `#${rgb
+    .map((c, i) =>
+      Math.round(c + (base[i] - c) * t)
+        .toString(16)
+        .padStart(2, "0")
+    )
+    .join("")}`;
+}
+
+/** Card footer text: live detail, final date or local start. */
+export function statusText(game, now = Date.now(), hide = false) {
+  const time = new Date(game.start).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit"
+  });
+  const day =
+    sportsDay(game.start) === sportsDay(now)
+      ? "Today"
+      : new Date(game.start).toLocaleDateString(undefined, {
+          weekday: "short",
+          day: "numeric",
+          month: "short"
+        });
+  if (game.state === "live") return hide ? "Live" : game.detail || "Live";
+  if (game.state === "final") return `Final · ${day}`;
+  if (game.state === "off") return game.detail || "Postponed";
+  return `${day} ${time}`;
+}
+
+const stat = (row, ...names) => {
+  const found = row.stats?.find((s) => names.includes(s.name));
+  return found ? text(String(found.displayValue ?? found.value ?? "")) : "";
+};
+
+/** A league's standings as ranked rows, best first. Columns depend on what the feed carries. */
+export async function leagueTable(leagueId, signal, request = fetch) {
+  if (!Object.hasOwn(leagues, leagueId) || leagueId.startsWith("guide/"))
+    throw new Error("Unsupported league");
+  const url = new URL(`https://site.api.espn.com/apis/v2/sports/${leagueId}/standings`);
+  const data = await publicFeed(url, signal, request);
+  const entries = [data, ...(data.children || [])].flatMap((g) => g.standings?.entries || []);
+  const points =
+    entries.some((e) => e.stats?.some((s) => s.name === "points")) &&
+    !entries.some((e) => e.stats?.some((s) => s.name === "winPercent"));
+  const value = (e, name) => Number(e.stats?.find((s) => s.name === name)?.value) || 0;
+  const sorted = [...entries]
+    .filter((e) => e.team?.id && text(e.team.displayName))
+    .sort((a, b) =>
+      points
+        ? value(b, "points") - value(a, "points") ||
+          value(b, "pointDifferential") - value(a, "pointDifferential")
+        : value(b, "winPercent") - value(a, "winPercent")
+    );
+  const rows = await Promise.all(
+    sorted.map(async (e, i) => ({
+      rank: i + 1,
+      name: text(e.team.shortDisplayName || e.team.displayName),
+      abbr: text(e.team.abbreviation, 12),
+      color: /^[a-f\d]{6}$/i.test(e.team.color) ? `#${e.team.color}` : "#496884",
+      teamKey: await sportsId("sports-team-family", leagueId, String(e.team.id)),
+      cells: points
+        ? [stat(e, "gamesPlayed"), stat(e, "pointDifferential"), stat(e, "points")]
+        : [stat(e, "winPercent"), stat(e, "gamesBehind"), stat(e, "streak")]
+    }))
+  );
+  return { columns: points ? ["GP", "GD", "PTS"] : ["PCT", "GB", "STRK"], rows };
 }

@@ -18,7 +18,7 @@ export function createClient(
       method,
       headers: {
         Authorization: `Bearer ${token}`,
-        ...(path.startsWith("sports/") && { "X-Nuvio-Profile": String(profile) }),
+        ...(/^(sports|favorites)\b/.test(path) && { "X-Nuvio-Profile": String(profile) }),
         ...(body && { "Content-Type": "application/json" })
       },
       body: body && JSON.stringify(body),
@@ -42,7 +42,20 @@ export function createClient(
   return {
     sources: () => api("sources"),
     groups: () => api("groups"),
-    channels: (groupId) => api(`channels?groupId=${encodeURIComponent(groupId)}`),
+    channels: (groupId, q) =>
+      api(
+        q
+          ? `channels?${new URLSearchParams(groupId ? { groupId, q } : { q })}`
+          : `channels?groupId=${encodeURIComponent(groupId)}`
+      ),
+    guide(channelIds, from, to) {
+      if (!channelIds.length || channelIds.length > 200 || to - from > 12 * 3600000 || to <= from)
+        throw new Error("Invalid guide window");
+      return api(`guide?${new URLSearchParams({ channelIds: channelIds.join(","), from, to })}`);
+    },
+    favorites: () => api("favorites"),
+    favorite: (channelId, enabled) =>
+      api(`favorites/${encodeURIComponent(channelId)}`, undefined, enabled ? "PUT" : "DELETE"),
     context: (range) => api(`sports/context?${new URLSearchParams(range)}`),
     match: (payload) => api("sports/match", payload),
     follow: (id, enabled, team) => {
