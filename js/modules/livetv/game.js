@@ -12,6 +12,7 @@ import {
   shiftDay,
   sportsDay,
   sportsId,
+  startTime,
   statusText
 } from "./sports.js";
 import { Crest, hasTable, Mark, Table } from "./artwork.js";
@@ -359,7 +360,15 @@ function GameStrip({ games, game, hide, now, open }) {
               )
             )
           : h("b", { class: "lsp-minititle" }, g.title),
-        h("small", { class: g.state === "live" ? "lsp-livetext" : "" }, statusText(g, now, hide))
+        h(
+          "small",
+          { class: g.state === "live" ? "lsp-livetext" : "" },
+          g.state === "upcoming"
+            ? startTime(g)
+            : g.state === "final"
+              ? "Final"
+              : statusText(g, now, hide)
+        )
       );
     })
   );

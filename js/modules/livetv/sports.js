@@ -304,12 +304,16 @@ export function bandColor(hex) {
     .join("")}`;
 }
 
+/** Local clock time that never breaks between the hour and AM/PM. */
+export function startTime(game) {
+  return new Date(game.start)
+    .toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+    .replace(/\s/g, "\u00a0");
+}
+
 /** Card footer text: live detail, final date or local start. */
 export function statusText(game, now = Date.now(), hide = false) {
-  const time = new Date(game.start).toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit"
-  });
+  const time = startTime(game);
   const day =
     sportsDay(game.start) === sportsDay(now)
       ? "Today"
