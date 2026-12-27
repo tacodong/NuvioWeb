@@ -3,20 +3,22 @@ import test from "node:test";
 import { AccessRequest } from "./access.js";
 import assert from "node:assert/strict";
 import { createClient } from "./api.js";
-import { scoreline } from "./game.js";
 import {
   sportsDay,
   shiftDay,
   localStart,
   canReplay,
   copies,
+  artwork,
+  channelGroups,
   historyFor,
   loadSchedule,
   matchRow,
+  mergeScores,
   parseEvent,
   scoreboard,
   sportsId,
-  standings
+  statusText
 } from "./sports.js";
 const league = "basketball/nba";
 const day = "2026-02-01";
@@ -85,8 +87,7 @@ test("a multi-day span is fetched one day at a time and survives a failed day", 
 test("matched rows contain only contractual fields, not scores or source metadata", async () => {
   const game = await parseEvent(event, league);
   assert.equal(game.state, "live");
-  assert.equal(scoreline(game, true), event.name);
-  assert.match(scoreline(game, false), /10/);
+  assert.equal(statusText(game, game.start, true), "Live");
   assert.equal(await sportsId("sports-league", league), "t7ChV-gtxWMM5JpB3-P6ke");
   const row = matchRow(game);
   assert.deepEqual(Object.keys(row), [
@@ -135,24 +136,12 @@ test("channel copies and archive boundaries preserve playback choices", () => {
   );
   assert.equal(canReplay({}), false);
 });
-test("overview limits results to earlier finals and available standings", async () => {
+test("overview limits results to earlier finals", async () => {
   const game = await parseEvent(event, league);
   const prior = { ...game, state: "final", start: game.start - 100 };
   const result = historyFor(game, [prior, game, { ...prior, start: game.start + 1 }]);
   assert.deepEqual(result.meetings, [prior]);
   assert.equal(result.form[1].results.length, 1);
-  const table = await standings(game, null, async () =>
-    Response.json({
-      children: [
-        {
-          standings: {
-            entries: [{ team: { displayName: "Gold" }, stats: [{ name: "wins", value: 3 }] }]
-          }
-        }
-      ]
-    })
-  );
-  assert.deepEqual(table, ["Gold: wins 3"]);
 });
 test("profile-scoped context, match, follow and replay requests use the same-origin client", async () => {
   const calls = [];
@@ -207,4 +196,45 @@ test("access requests use native form submission and never accept review capabil
     nodes.filter((n) => n.props.name).map((n) => n.props.name),
     ["name", "contactEmail", "nuvioEmail", "note", "website"]
   );
+});
+test("fresh scores keep channel matches and never add games", async () => {
+  const game = { ...(await parseEvent(event, league)), matches: [{ id: "m" }] };
+  const merged = mergeScores(
+    [game],
+    [{ ...game, state: "final", matches: undefined }, { id: "x" }]
+  );
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].state, "final");
+  assert.deepEqual(merged[0].matches, [{ id: "m" }]);
+  assert.equal(mergeScores([game], [])[0], game);
+});
+test("matched channels group under readable countries in match order", () => {
+  const rows = [
+    { id: "1", region: "US" },
+    { id: "2", region: "" },
+    { id: "3", region: "UK" },
+    { id: "4", region: "US" },
+    { id: "5", region: "NOT A CODE" }
+  ];
+  const groups = channelGroups(rows);
+  assert.deepEqual(
+    groups.map((g) => g.channels.map((c) => c.id)),
+    [["1", "4"], ["2"], ["3"], ["5"]]
+  );
+  assert.equal(groups[1].title, "Game feeds");
+  assert.equal(groups[3].title, "NOT A CODE");
+});
+test("crests come only from the feed's own image host", async () => {
+  const withLogo = (logo) => ({
+    ...event,
+    competitions: event.competitions.map((c) => ({
+      ...c,
+      competitors: c.competitors.map((t) => ({ ...t, team: { ...t.team, logo } }))
+    }))
+  });
+  artwork.clear();
+  await parseEvent(withLogo("https://example.org/i/teamlogos/a.png"), league);
+  assert.equal(artwork.size, 0);
+  const game = await parseEvent(withLogo("https://a.espncdn.com/i/teamlogos/a.png"), league);
+  assert.match(artwork.get(game.teams[0].teamKey), /^https:\/\/a\.espncdn\.com\/combiner\//);
 });

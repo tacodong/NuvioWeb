@@ -45,9 +45,26 @@ function text(value, max = 90) {
     .trim()
     .slice(0, max);
 }
-async function competitor({ team, score, records }, leagueId) {
+
+/** Crests and league marks from the public feed, keyed by teamKey or leagueId. */
+export const artwork = new Map();
+function keepArtwork(key, source) {
+  const list = source?.logos || [];
+  const dark = source?.logoDark || list.find((l) => l.rel?.includes("dark"))?.href;
+  for (const href of [dark, source?.logo, list[0]?.href]) {
+    // Only the feed's own image host, resized there so a card never pulls a 500px file.
+    const path = /^https:\/\/a\.espncdn\.com(\/i\/[\w./-]+\.png)$/i.exec(href || "")?.[1];
+    if (!path) continue;
+    artwork.set(key, `https://a.espncdn.com/combiner/i?img=${path}&w=160&h=160`);
+    return;
+  }
+}
+
+async function competitor({ team, score, records, linescores }, leagueId) {
   if (!team?.id || !text(team.displayName)) return null;
   const key = String(team.id);
+  const teamKey = await sportsId("sports-team-family", leagueId, key);
+  keepArtwork(teamKey, team);
   return {
     name: text(team.displayName, 120),
     short: text(team.shortDisplayName || team.name || team.displayName),
@@ -57,8 +74,11 @@ async function competitor({ team, score, records }, leagueId) {
     color: /^[a-f\d]{6}$/i.test(team.color) ? `#${team.color}` : "#496884",
     score: text(String(score?.displayValue ?? score ?? ""), 12),
     record: text(records?.[0]?.summary),
+    periods: (linescores || [])
+      .slice(0, 20)
+      .map((l) => text(String(l.displayValue ?? l.value ?? ""), 6)),
     id: await sportsId("sports-team", leagueId, key),
-    teamKey: await sportsId("sports-team-family", leagueId, key)
+    teamKey
   };
 }
 export async function parseEvent(event, leagueId) {
@@ -169,6 +189,7 @@ export async function scoreboard(leagueId, from, to, signal, request = fetch) {
   }
   const loaded = pages.filter((p) => p.status === "fulfilled").map((p) => p.value);
   if (!loaded.length) throw pages[0]?.reason || new Error("Schedule unavailable");
+  if (!panel) keepArtwork(leagueId, loaded.find((d) => d.leagues?.[0]?.logos)?.leagues[0]);
   const events = loaded.flatMap((data) =>
     panel
       ? (data.scores || [])
@@ -266,28 +287,6 @@ async function publicFeed(url, signal, request) {
     signal?.removeEventListener("abort", cancel);
   }
 }
-export async function standings(game, signal, request = fetch) {
-  if (!Object.hasOwn(leagues, game.leagueId)) throw new Error("Unsupported league");
-  const url = new URL(`https://site.api.espn.com/apis/v2/sports/${game.leagueId}/standings`);
-  const data = await publicFeed(url, signal, request);
-  const entries = [data, ...(data.children || [])].flatMap(
-    (group) => group.standings?.entries || []
-  );
-  return game.teams.flatMap((team) => {
-    const row = entries.find((entry) => entry.team?.displayName === team.name);
-    if (!row) return [];
-    const stats = row.stats
-      .filter((stat) =>
-        ["rank", "wins", "losses", "ties", "points", "playoffSeed"].includes(stat.name)
-      )
-      .map(
-        (stat) =>
-          `${text(stat.abbreviation || stat.name)} ${text(String(stat.displayValue || stat.value))}`
-      );
-    return stats.length ? [`${team.name}: ${stats.join(" · ")}`] : [];
-  });
-}
-
 /** Darkens bright team colours so white text stays legible on a band (desktop skin rule). */
 export function bandColor(hex) {
   const m = /^#?([a-f\d]{6})$/i.exec(hex || "");
@@ -361,5 +360,39 @@ export async function leagueTable(leagueId, signal, request = fetch) {
         : [stat(e, "winPercent"), stat(e, "gamesBehind"), stat(e, "streak")]
     }))
   );
+  sorted.forEach((e, i) => keepArtwork(rows[i].teamKey, e.team));
   return { columns: points ? ["GP", "GD", "PTS"] : ["PCT", "GB", "STRK"], rows };
+}
+
+/** Newer scores for games already on screen; channel matches and unknown games stay as they were. */
+export function mergeScores(games, fresh) {
+  const latest = new Map(fresh.map((g) => [g.id, g]));
+  return games.map((g) => (latest.has(g.id) ? { ...latest.get(g.id), matches: g.matches } : g));
+}
+
+const regionNames = new Intl.DisplayNames(undefined, { type: "region", fallback: "none" });
+const languageNames = new Intl.DisplayNames(undefined, { type: "language", fallback: "none" });
+export function regionName(code) {
+  const name = (names, value) => {
+    try {
+      return names.of(value) || "";
+    } catch {
+      return "";
+    }
+  };
+  if (!code) return "";
+  const lang = /^lang:(.+)$/.exec(code)?.[1];
+  if (lang) return name(languageNames, lang) || "Other channels";
+  return (code.length === 2 && name(regionNames, code === "UK" ? "GB" : code)) || code;
+}
+
+/** Matched channels under their country, best match first; feeds without one are the game's own. */
+export function channelGroups(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const title = regionName(row.region) || "Game feeds";
+    if (!groups.has(title)) groups.set(title, []);
+    groups.get(title).push(row);
+  }
+  return [...groups].map(([title, channels]) => ({ title, channels }));
 }

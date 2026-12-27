@@ -215,6 +215,7 @@ function App({
           playing,
           profile,
           bindBack: (fn) => setChildBack(() => fn),
+          root: sportsOnly && hostNavigation,
           close: sportsOnly ? back : () => setRoute("home"),
           ...controls
         })

@@ -4,15 +4,16 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { leagues } from "./leagues.js";
 import {
   bandColor,
-  leagueTable,
   localStart,
   loadSchedule,
+  mergeScores,
   scoreboard,
   shiftDay,
   sportsDay,
   sportsId,
   statusText
 } from "./sports.js";
+import { Crest, hasTable, leagueColor, Mark, star, Table } from "./artwork.js";
 import { button, ChannelPicker, Game, reminderKey } from "./game.js";
 import { Icon } from "./icons.js";
 import { IconButton, useNow } from "./parts.js";
@@ -22,25 +23,7 @@ const competitions = Object.entries(leagues)
   .filter(([id]) => !id.startsWith("guide/") && id !== "hockey/ahl")
   .sort((a, b) => a[1].localeCompare(b[1]));
 const hasScoreboard = (id) => competitions.some(([c]) => c === id);
-const hasTable = (id) =>
-  /^(football\/nfl|basketball\/(nba|wnba)|hockey\/nhl|baseball\/mlb|soccer\/)/.test(id || "");
 const TABS = ["My Sports", "All Events", "Following", "Networks"];
-const leagueColors = {
-  "football/nfl": "#013369",
-  "basketball/nba": "#c9082a",
-  "basketball/wnba": "#ff6f00",
-  "baseball/mlb": "#041e42",
-  "hockey/nhl": "#111111",
-  "football/college-football": "#1f5f3a",
-  "soccer/eng.1": "#3d185c",
-  "soccer/usa.1": "#00245d"
-};
-function leagueColor(id = "", name = "") {
-  if (leagueColors[id]) return leagueColors[id];
-  let n = 0;
-  for (const c of id || name || "") n = (n * 31 + c.charCodeAt(0)) % 360;
-  return `hsl(${n},45%,32%)`;
-}
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function choose(title, rows, current, set) {
@@ -62,41 +45,6 @@ function followed(g, follows) {
       : (g.teams || []).some((t) => t.teamKey === f.teamKey)
   );
 }
-
-function Mark({ id, name, size = 16 }) {
-  return h(
-    "span",
-    {
-      class: "lsp-mark",
-      style: {
-        background: leagueColor(id, name),
-        width: `${size}px`,
-        height: `${size}px`,
-        fontSize: `${Math.max(6, size * 0.34)}px`
-      }
-    },
-    String(name || "?")
-      .replace(/[^A-Z0-9]/gi, "")
-      .slice(0, 3)
-      .toUpperCase()
-  );
-}
-function Crest({ team, size = 18 }) {
-  return h(
-    "span",
-    {
-      class: "lsp-crest",
-      style: {
-        background: team.color || "#496884",
-        width: `${size}px`,
-        height: `${size}px`,
-        fontSize: `${Math.max(6, size * 0.3)}px`
-      }
-    },
-    (team.abbr || team.short || team.name || "").slice(0, 3).toUpperCase()
-  );
-}
-const star = h("span", { class: "lsp-fstar", title: "You follow this team" }, "★");
 
 function Bell({ game, profile, getAccount }) {
   const [key, setKey] = useState("");
@@ -284,88 +232,6 @@ function Hero({ games, hide, follows, open, now }) {
   );
 }
 
-function Table({ leagueId, follows, expanded, toggle }) {
-  const [table, setTable] = useState(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    setTable(null);
-    setFailed(false);
-    leagueTable(leagueId, controller.signal)
-      .then(setTable)
-      .catch(() => !controller.signal.aborted && setFailed(true));
-    return () => controller.abort();
-  }, [leagueId]);
-  const mine = (r) => follows.some((f) => f.teamKey === r.teamKey);
-  const rows = !table
-    ? []
-    : expanded
-      ? table.rows
-      : table.rows.filter((r, i) => i < 3 || mine(r)).slice(0, 5);
-  return h(
-    "section",
-    { class: `lsp-table${expanded ? " is-open" : ""}` },
-    h(
-      "header",
-      { class: "lsp-shead" },
-      h("h3", null, `${leagues[leagueId] || "League"} table`),
-      h("span", { class: "ltv-spacer" }),
-      table &&
-        h(
-          "button",
-          { type: "button", class: "lsp-link", onClick: toggle },
-          expanded ? "Top teams ‹" : "Full table ›"
-        )
-    ),
-    failed && h("p", { class: "lsp-dim" }, "Table unavailable."),
-    !table && !failed && h("p", { class: "lsp-dim" }, "Loading table…"),
-    table &&
-      h(
-        "div",
-        { class: "lsp-tscroll" },
-        h(
-          "table",
-          null,
-          h(
-            "thead",
-            null,
-            h(
-              "tr",
-              null,
-              h("th", null, "#"),
-              h("th", null, "Team"),
-              h("th"),
-              table.columns.map((c) => h("th", { key: c }, c))
-            )
-          ),
-          h(
-            "tbody",
-            null,
-            rows.map((r) =>
-              h(
-                "tr",
-                { key: r.teamKey },
-                h("td", { class: "lsp-dim" }, r.rank),
-                h(
-                  "td",
-                  null,
-                  h(
-                    "span",
-                    { class: "lsp-tteam" },
-                    h(Crest, { team: r, size: 16 }),
-                    h("b", null, r.name)
-                  )
-                ),
-                h("td", null, mine(r) && star),
-                r.cells.map((c, i) => h("td", { key: i }, c || "–"))
-              )
-            )
-          )
-        )
-      )
-  );
-}
-
 function teamForm(games, teamKey) {
   return games
     .slice(0, 5)
@@ -378,7 +244,7 @@ function teamForm(games, teamKey) {
     .join(" ");
 }
 
-export function SportsHub({ api, bindBack, profile, getAccount, close, ...controls }) {
+export function SportsHub({ api, bindBack, profile, getAccount, close, root, ...controls }) {
   const today = sportsDay();
   const now = useNow();
   const [date, setDate] = useState(today);
@@ -461,6 +327,43 @@ export function SportsHub({ api, bindBack, profile, getAccount, close, ...contro
       clearInterval(timer);
     };
   }, [data]);
+  // Scores move on by themselves while a game is on; hidden tabs stay quiet.
+  const liveLeagues = [
+    ...new Set(
+      (data?.games || [])
+        .filter(
+          (g) =>
+            hasScoreboard(g.leagueId) &&
+            g.state !== "final" &&
+            g.start <= now &&
+            now <= g.end + 7200000
+        )
+        .map((g) => g.leagueId)
+    )
+  ].join();
+  useEffect(() => {
+    if (!liveLeagues) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let busy = false;
+    const timer = setInterval(async () => {
+      if (document.hidden || busy) return;
+      busy = true;
+      const day = sportsDay();
+      const boards = await Promise.allSettled(
+        // A late game still belongs to the day before.
+        liveLeagues.split(",").map((id) => scoreboard(id, shiftDay(day, -1), day, signal))
+      );
+      busy = false;
+      const fresh = boards.flatMap((b) => (b.status === "fulfilled" ? b.value : []));
+      if (!signal.aborted && fresh.length)
+        setData((d) => d && { ...d, games: mergeScores(d.games, fresh) });
+    }, 45000);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, [liveLeagues]);
   async function follow(g, t, existing) {
     try {
       const id = existing?.id || t?.id || (await sportsId("sports-league", g.leagueId));
@@ -517,6 +420,8 @@ export function SportsHub({ api, bindBack, profile, getAccount, close, ...contro
         games: data.games,
         api,
         hide,
+        toggleScores: () => setHide(!hide),
+        now,
         open: (g) => setSelected(g.id),
         close: leave,
         follow,
@@ -621,7 +526,7 @@ export function SportsHub({ api, bindBack, profile, getAccount, close, ...contro
     h(
       "header",
       { class: "ltv-head" },
-      h(IconButton, { icon: "back", label: "Back to Live TV", onClick: close }),
+      !root && h(IconButton, { icon: "back", label: "Back to Live TV", onClick: close }),
       h("h1", { class: "ltv-title" }, "Sports"),
       h("span", { class: "ltv-spacer" }),
       h("b", { class: "ltv-clock" }, clock(now)),
