@@ -649,7 +649,7 @@ html.desktop-browser {
   box-sizing: border-box;
   width: 100vw;
   margin-left: calc(50% - 50vw);
-  padding-inline: clamp(24px, 2vw, 40px);
+  padding-inline: calc(clamp(24px, 2vw, 40px) + var(--browser-home-row-rail-inset, 0px));
 }
 
 .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-modern-catalogs .home-poster-card:not(.home-collection-card) img {
@@ -670,7 +670,7 @@ html.desktop-browser {
   box-sizing: border-box;
   width: 100vw;
   margin-left: calc(50% - 50vw);
-  padding-inline: calc(clamp(24px, 2vw, 40px) - 8px);
+  padding-inline: calc(clamp(24px, 2vw, 40px) - 8px + var(--browser-home-row-rail-inset, 0px));
 }
 
 .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-row-continue .home-row-head {
@@ -1013,7 +1013,7 @@ html.desktop-browser {
 
 @media (max-width: 760px) {
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-modern-catalogs {
-    padding-inline: 20px;
+    padding-inline: calc(20px + var(--browser-home-row-rail-inset, 0px));
   }
 }
 
@@ -1413,6 +1413,77 @@ html[data-device="desktop"][data-layout="desktop"]
   color: rgba(255, 255, 255, 0.82);
   font-size: 14px;
   font-weight: 600;
+}
+
+.desktop-browser #account .desktop-auth-remember {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  justify-self: end;
+  gap: 10px;
+  box-sizing: border-box;
+  width: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.86);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desktop-browser #account .desktop-auth-remember:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 4px;
+  border-radius: 10px;
+}
+
+.desktop-browser #account .desktop-auth-remember:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.desktop-browser #account .desktop-auth-remember-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.desktop-browser #account .desktop-auth-switch {
+  position: relative;
+  flex: 0 0 46px;
+  width: 46px;
+  height: 26px;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease;
+}
+
+.desktop-browser #account .desktop-auth-switch-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  transition:
+    transform 160ms ease,
+    background-color 160ms ease;
+}
+
+.desktop-browser #account .desktop-auth-remember.is-on .desktop-auth-switch {
+  border-color: #fff;
+  background: #fff;
+}
+
+.desktop-browser #account .desktop-auth-remember.is-on .desktop-auth-switch-thumb {
+  transform: translateX(20px);
+  background: #111;
 }
 
 .desktop-browser #account .desktop-auth-input,
@@ -2154,6 +2225,17 @@ html.is-hero-stream-hold * {
   .desktop-browser #detail .series-primary-btn:hover {
     background: rgba(255, 255, 255, 0.9);
   }
+}
+
+/* A tap and the one-second stream-picker hold both press the primary button
+   while the finger is down. The class covers touch, where :active is not
+   dependable after touchstart prevents the gesture; :active keeps mice and
+   pens in step. */
+.desktop-browser #detail .series-primary-btn.is-pressed,
+.desktop-browser #detail .series-primary-btn:active {
+  background: rgba(231, 236, 245, 0.96);
+  transform: scale(0.96);
+  transition-duration: 80ms;
 }
 
 .desktop-browser #detail .detail-resume-indicator {
@@ -8516,13 +8598,6 @@ html.is-hero-stream-hold * {
   overflow: visible;
 }
 
-/* Offline downloads have a small, uneven item count. Keep their card tracks
-   intentionally sized so a single completed download never becomes a full-width poster. */
-.desktop-browser .library-shell.desktop-navigation-enabled .library-grid.library-downloaded-grid {
-  grid-template-columns: repeat(auto-fill, minmax(150px, 180px));
-  justify-content: start;
-}
-
 .desktop-browser .library-shell.desktop-navigation-enabled .library-grid-card {
   position: relative;
   z-index: 0;
@@ -9602,19 +9677,85 @@ html.desktop-browser[data-nav-placement] body .desktop-navigation.is-search-open
 }
 
 .desktop-browser .desktop-navigation-item.is-active {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgb(var(--secondary-color-rgb) / 0.18);
   color: var(--text-color);
 }
 
-.desktop-browser .desktop-navigation-item:focus-visible {
-  outline: 2px solid var(--focus-color);
-  outline-offset: 2px;
+.desktop-browser .desktop-navigation .desktop-navigation-item:focus-visible {
+  background: rgb(var(--secondary-color-rgb) / 0.18);
+  color: var(--text-color);
+  outline: none !important;
+  box-shadow: none;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .desktop-browser .desktop-navigation-item:hover {
-    background: rgba(255, 255, 255, 0.1);
+  .desktop-browser .desktop-navigation .desktop-navigation-item:hover {
+    background: rgb(var(--secondary-color-rgb) / 0.14);
     color: var(--text-color);
+  }
+
+  .desktop-browser .desktop-navigation .desktop-navigation-item.is-active:hover {
+    background: rgb(var(--secondary-color-rgb) / 0.2);
+  }
+}
+
+/* The floating bar's active pill is one element moved with FLIP by the
+   navigation component; other placements keep their per-item background. */
+.desktop-browser .desktop-navigation-indicator {
+  display: none;
+  pointer-events: none;
+}
+
+html[data-nav-placement="top"].desktop-browser
+  .desktop-navigation-has-indicator
+  .desktop-navigation-item.is-active,
+html[data-nav-placement="bottom"].desktop-browser
+  .desktop-navigation-has-indicator
+  .desktop-navigation-item.is-active {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+  color: var(--text-color);
+}
+
+html[data-nav-placement="top"].desktop-browser
+  .desktop-navigation-has-indicator
+  .desktop-navigation-item.is-active
+  > .desktop-navigation-indicator,
+html[data-nav-placement="bottom"].desktop-browser
+  .desktop-navigation-has-indicator
+  .desktop-navigation-item.is-active
+  > .desktop-navigation-indicator {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: rgb(var(--secondary-color-rgb) / 0.18);
+}
+
+html[data-nav-placement="top"].desktop-browser
+  .desktop-navigation-has-indicator
+  .desktop-navigation-item.is-active
+  > :not(.desktop-navigation-indicator),
+html[data-nav-placement="bottom"].desktop-browser
+  .desktop-navigation-has-indicator
+  .desktop-navigation-item.is-active
+  > :not(.desktop-navigation-indicator) {
+  position: relative;
+  z-index: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-nav-placement="top"].desktop-browser
+    .desktop-navigation-has-indicator
+    .desktop-navigation-item.is-active:hover
+    > .desktop-navigation-indicator,
+  html[data-nav-placement="bottom"].desktop-browser
+    .desktop-navigation-has-indicator
+    .desktop-navigation-item.is-active:hover
+    > .desktop-navigation-indicator {
+    background: rgb(var(--secondary-color-rgb) / 0.2);
   }
 }
 
@@ -11541,8 +11682,8 @@ body.desktop-browser {
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-hero-disabled .home-route-content {
     --browser-home-no-hero-top: var(--browser-mobile-nav-clearance);
   }
-  .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-modern-catalogs { gap: var(--browser-mobile-section-gap); padding-inline: var(--browser-page-gutter); }
-  .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-row-continue { padding-inline: calc(var(--browser-page-gutter) - 8px); }
+  .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-modern-catalogs { gap: var(--browser-mobile-section-gap); padding-inline: calc(var(--browser-page-gutter) + var(--browser-home-row-rail-inset, 0px)); }
+  .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-row-continue { padding-inline: calc(var(--browser-page-gutter) - 8px + var(--browser-home-row-rail-inset, 0px)); }
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-track { padding-block: 8px 6px; }
   .desktop-browser #detail .detail-meta-row { gap: 7px; }
 
@@ -11724,11 +11865,11 @@ body.desktop-browser {
 
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-modern-catalogs {
     gap: 30px;
-    padding-inline: 0;
+    padding-inline: var(--browser-home-row-rail-inset, 0px);
   }
 
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-row-continue {
-    padding-inline: 0;
+    padding-inline: var(--browser-home-row-rail-inset, 0px);
   }
 
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-modern-catalogs .home-row-head,
@@ -12020,11 +12161,11 @@ body.desktop-browser {
 
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-modern-catalogs {
     gap: 34px;
-    padding-inline: var(--browser-home-tablet-gutter);
+    padding-inline: calc(var(--browser-home-tablet-gutter) + var(--browser-home-row-rail-inset, 0px));
   }
 
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-row-continue {
-    padding-inline: calc(var(--browser-home-tablet-gutter) - 8px);
+    padding-inline: calc(var(--browser-home-tablet-gutter) - 8px + var(--browser-home-row-rail-inset, 0px));
   }
 
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-row-title {
@@ -12653,11 +12794,6 @@ body.desktop-browser {
     gap: var(--browser-card-row-gap) var(--browser-card-gap);
   }
 
-  .desktop-browser .library-shell.desktop-navigation-enabled .library-grid.library-downloaded-grid {
-    grid-template-columns: repeat(2, minmax(0, 168px));
-    justify-content: start;
-  }
-
   .desktop-browser .library-shell.desktop-navigation-enabled .library-grouped-content {
     gap: 30px;
   }
@@ -12836,11 +12972,6 @@ body.desktop-browser {
   .desktop-browser .library-shell.desktop-navigation-enabled .library-grid {
     grid-template-columns: repeat(auto-fit, minmax(var(--browser-card-min, 172px), 1fr));
     gap: var(--browser-card-row-gap, 28px) var(--browser-card-gap, 16px);
-  }
-
-  .desktop-browser .library-shell.desktop-navigation-enabled .library-grid.library-downloaded-grid {
-    grid-template-columns: repeat(auto-fill, minmax(150px, 180px));
-    justify-content: start;
   }
 
   .desktop-browser .settings-shell .settings-workspace {
@@ -13489,7 +13620,7 @@ body.desktop-browser {
    0 and already aligns, so it is deliberately not touched here. */
 @media (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-row-continue {
-    padding-inline: var(--browser-home-tablet-gutter, var(--browser-page-gutter));
+    padding-inline: calc(var(--browser-home-tablet-gutter, var(--browser-page-gutter)) + var(--browser-home-row-rail-inset, 0px));
   }
 }
 
@@ -14439,6 +14570,10 @@ html:not([data-nav-placement="top"])
   flex-wrap: nowrap;
 }
 
+.desktop-browser .library-primary-filter-row.is-calendar-only {
+  justify-content: space-between;
+}
+
 .desktop-browser
   .library-shell.desktop-navigation-enabled
   .library-picker-row.library-primary-filter-row
@@ -14548,7 +14683,8 @@ html:not([data-nav-placement="top"])
   margin-left: auto;
 }
 
-.desktop-browser .library-download-manager-button {
+.desktop-browser .library-download-manager-button,
+.desktop-browser .library-calendar-button {
   position: relative;
   flex: 0 0 auto;
   display: grid;
@@ -14565,13 +14701,19 @@ html:not([data-nav-placement="top"])
   cursor: pointer;
 }
 
-.desktop-browser .library-download-manager-button.is-active {
+.desktop-browser .library-download-manager-button.is-active,
+.desktop-browser .library-calendar-button.is-active {
   border-color: var(--secondary-color);
   color: var(--secondary-color);
 }
 
-.desktop-browser .library-download-manager-button .material-icons {
+.desktop-browser .library-download-manager-button .material-icons,
+.desktop-browser .library-calendar-button .material-icons {
   font-size: 22px;
+}
+
+.desktop-browser .library-calendar-button {
+  justify-self: end;
 }
 
 .desktop-browser .library-download-manager-button .library-download-manager-count {
@@ -14590,7 +14732,9 @@ html:not([data-nav-placement="top"])
 }
 
 .desktop-browser .library-download-manager-button.focused,
-.desktop-browser .library-download-manager-button:focus-visible {
+.desktop-browser .library-download-manager-button:focus-visible,
+.desktop-browser .library-calendar-button.focused,
+.desktop-browser .library-calendar-button:focus-visible {
   outline: none;
   border-color: var(--focus-color);
 }
@@ -15615,7 +15759,7 @@ html:not([data-nav-placement="top"])
      which is why a mouse-only desktop never showed it. */
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-modern-catalogs,
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-row-continue {
-    padding-inline: 0;
+    padding-inline: var(--browser-home-row-rail-inset, 0px);
   }
 
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-modern-catalogs .home-row-head,
@@ -16120,8 +16264,9 @@ html[data-nav-placement="sidebar"].desktop-browser .desktop-navigation-reveal sv
 }
 
 html[data-nav-placement="sidebar"].desktop-browser .desktop-navigation-reveal:focus-visible {
-  outline: 2px solid var(--focus-color);
-  outline-offset: 2px;
+  color: var(--secondary-color);
+  outline: none !important;
+  box-shadow: none;
 }
 
 /* Off to the left until asked for. Translated rather than hidden so it can
@@ -16177,7 +16322,7 @@ html[data-nav-placement="sidebar"].desktop-browser .desktop-navigation-item {
 
 @media (hover: hover) and (pointer: fine) {
   html[data-nav-placement="sidebar"].desktop-browser .desktop-navigation-reveal:hover {
-    color: var(--text-color);
+    color: var(--secondary-color);
   }
 }
 
@@ -16486,6 +16631,270 @@ html[data-nav-rail-corner="bottom-left"][data-nav-placement="sidebar"].nav-rail-
   right: auto;
   left: 8px;
 }
+
+/* --- Sidebar: a persistent, hover-expanding rail --------------------------- */
+
+/* The Sidebar style is always on screen and rests as an icon rail. Hovering
+   the rail widens it into an overlay; leaving the rail folds it back. The strip
+   reserved for the rail never changes, so expanding paints over the page
+   rather than resizing it. Its glass surface comes from the shared navigation
+   rule, so it matches the top bar instead of carrying its own darker paint. */
+html[data-nav-style="sidepanel"].desktop-browser {
+  /* Fluid widths: the rail and the open panel follow the viewport height,
+     with bounds so very short and very tall windows stay usable. */
+  --browser-nav-sidepanel-collapsed-width: min(
+    clamp(64px, 8vh, 88px),
+    calc(100vw - 32px)
+  );
+  --browser-nav-sidepanel-expanded-width: min(
+    clamp(220px, 30vh, 360px),
+    calc(100vw - 32px)
+  );
+  --browser-nav-sidepanel-radius: 22px;
+  --browser-nav-sidepanel-width: var(--browser-nav-sidepanel-collapsed-width);
+}
+
+html[data-nav-style="sidepanel"][data-nav-sidebar-expanded="true"].desktop-browser {
+  --browser-nav-sidepanel-width: var(--browser-nav-sidepanel-expanded-width);
+}
+
+/* The persistent Sidebar has no opener button; the rail's reveal buttons are
+   hidden completely whenever this style is the one in force. */
+html[data-nav-style="sidepanel"].desktop-browser .desktop-navigation-reveal {
+  display: none !important;
+}
+
+/* The rail's corner rules concern its floating panel. The Sidebar is always
+   full-height and always visible, docked by its own left/right side. The
+   extra attribute keeps these overrides ahead of the rail's bottom-corner
+   geometry, which still matches because the placement is shared. */
+html[data-nav-style="sidepanel"][data-nav-rail-corner].desktop-browser
+  .desktop-navigation {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: auto;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: var(--browser-nav-sidepanel-width);
+  max-width: none;
+  height: auto;
+  padding: 24px 14px 18px;
+  border: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: var(--browser-nav-sidepanel-radius) 0 0
+    var(--browser-nav-sidepanel-radius);
+  box-shadow: -10px 0 30px rgba(0, 0, 0, 0.26);
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+  transform-origin: center;
+  transition: width 220ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+html[data-nav-style="sidepanel"][data-nav-rail-corner][data-nav-sidebar-side="left"].desktop-browser
+  .desktop-navigation {
+  right: auto;
+  left: 0;
+  border-left: 0;
+  border-right: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 0 var(--browser-nav-sidepanel-radius)
+    var(--browser-nav-sidepanel-radius) 0;
+  box-shadow: 10px 0 30px rgba(0, 0, 0, 0.26);
+}
+
+html[data-nav-style="sidepanel"].desktop-browser .desktop-navigation-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  padding: 0;
+  gap: 4px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+html[data-nav-style="sidepanel"].desktop-browser .desktop-navigation-item {
+  width: 100%;
+  height: 46px;
+  justify-content: center;
+  padding: 0;
+  gap: 0;
+  border-radius: 12px;
+  font-size: 14px;
+}
+
+html[data-nav-style="sidepanel"].desktop-browser .desktop-navigation-label {
+  display: none;
+}
+
+html[data-nav-style="sidepanel"][data-nav-sidebar-expanded="true"].desktop-browser
+  .desktop-navigation-item {
+  justify-content: flex-start;
+  padding: 0 14px;
+  gap: 12px;
+}
+
+html[data-nav-style="sidepanel"][data-nav-sidebar-expanded="true"].desktop-browser
+  .desktop-navigation-label {
+  display: block;
+}
+
+html[data-nav-style="sidepanel"].desktop-browser .desktop-navigation-profile {
+  margin-top: auto;
+}
+
+html[data-nav-style="sidepanel"].desktop-browser .desktop-navigation-search {
+  top: 24px;
+  right: 14px;
+  bottom: auto;
+  left: 14px;
+  min-height: 44px;
+  padding-inline: 0;
+}
+
+/* The icon rail keeps its own strip whether it is resting or hovered. Expanding
+   only paints the extra width over the active page; it never grows the space
+   the layout clears for the Sidebar. */
+html[data-nav-style="sidepanel"][data-nav-sidebar-side="left"]
+  .desktop-navigation-enabled {
+  padding-left: var(--browser-nav-sidepanel-collapsed-width);
+}
+
+html[data-nav-style="sidepanel"][data-nav-sidebar-side="right"]
+  .desktop-navigation-enabled {
+  padding-right: var(--browser-nav-sidepanel-collapsed-width);
+}
+
+/* Home shelves are full-bleed and center against the viewport, so the Sidebar
+   shifts them by half the rail width. Add that half back to both row gutters:
+   the content keeps its normal page gutter while still clearing the rail. The
+   same inset works for both dock sides and for the pointer/tablet gutter swaps
+   handled by the base row rules. */
+html[data-nav-style="sidepanel"].desktop-browser
+  .home-screen-shell.desktop-navigation-enabled.home-layout-modern {
+  --browser-home-row-rail-inset: calc(var(--browser-nav-sidepanel-collapsed-width) / 2);
+}
+
+/* The hero stays full width behind the Sidebar glass; an inset hero edge shows
+   through the translucent rail, so only the copy and the right-docked hero
+   controls move clear of it. The Home scrollbar gauge (published above) keeps
+   the full-bleed edge exact against the viewport. */
+html[data-nav-style="sidepanel"][data-nav-sidebar-side="left"].desktop-browser
+  .home-screen-shell
+  .home-hero {
+  margin-left: calc(
+    50% - 50vw -
+      (var(--browser-nav-sidepanel-collapsed-width) - var(--browser-home-scrollbar-width, 0px)) / 2
+  );
+}
+
+html[data-nav-style="sidepanel"][data-nav-sidebar-side="left"].desktop-browser
+  .home-screen-shell
+  .home-hero
+  .home-hero-copy {
+  left: calc(var(--browser-nav-sidepanel-collapsed-width) - var(--browser-nav-sidepanel-radius));
+}
+
+html[data-nav-style="sidepanel"][data-nav-sidebar-side="right"].desktop-browser
+  .home-screen-shell
+  .home-hero {
+  margin-left: calc(
+    50% - 50vw +
+      (var(--browser-nav-sidepanel-collapsed-width) + var(--browser-home-scrollbar-width, 0px)) / 2
+  );
+}
+
+html[data-nav-style="sidepanel"][data-nav-sidebar-side="right"].desktop-browser
+  .home-screen-shell.home-layout-modern
+  .desktop-hero-carousel {
+  right: calc(
+    var(--browser-hero-gutter) + var(--browser-nav-sidepanel-collapsed-width) -
+      var(--browser-nav-sidepanel-radius)
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-nav-style="sidepanel"].desktop-browser .desktop-navigation {
+    transition: none;
+  }
+}
+
+/* Settings illustration of the same drawer. */
+.desktop-browser .settings-nav-preview-stage.is-sidepanel.is-right .settings-nav-preview-page {
+  inset: 10px 46% 10px 10px;
+}
+
+.desktop-browser .settings-nav-preview-stage.is-sidepanel.is-left .settings-nav-preview-page {
+  inset: 10px 10px 10px 46%;
+}
+
+.desktop-browser .settings-nav-preview-sidepanel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  box-sizing: border-box;
+  width: 40%;
+  padding: 12px 8px 8px;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px 0 0 12px;
+  background: rgba(18, 18, 20, 0.78);
+  box-shadow: -8px 0 16px rgba(0, 0, 0, 0.3);
+}
+
+.desktop-browser .settings-nav-preview-stage.is-sidepanel.is-left .settings-nav-preview-sidepanel {
+  right: auto;
+  left: 0;
+  border-left: 0;
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 0 12px 12px 0;
+  box-shadow: 8px 0 16px rgba(0, 0, 0, 0.3);
+}
+
+.desktop-browser .settings-nav-preview-sidepanel .settings-nav-preview-item {
+  display: block;
+  flex: 0 0 auto;
+  width: 100%;
+  height: 10px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.desktop-browser .settings-nav-preview-sidepanel .settings-nav-preview-item.is-active {
+  background: var(--secondary-color);
+}
+
+.desktop-browser .settings-nav-preview-sidepanel .settings-nav-preview-profile {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 12px;
+  margin-top: auto;
+}
+
+.desktop-browser .settings-nav-preview-sidepanel .settings-nav-preview-avatar {
+  flex: 0 0 auto;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.desktop-browser .settings-nav-preview-sidepanel .settings-nav-preview-name {
+  flex: 0 1 auto;
+  width: 42%;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
 
 /* ---------------------------------------------------------------------------
    Landscape cards outside Home.
@@ -22225,6 +22634,9 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
 .desktop-browser .settings-shell .settings-playback-content .settings-group-heading {
   margin: 24px 0 8px;
 }
+.desktop-browser .settings-shell .settings-playback-topic[data-playback-group="autoplay"] > .settings-playback-topic-panel > .settings-stack > .settings-group-heading:first-child {
+  margin-top: 0;
+}
 .desktop-browser .settings-shell .settings-audio-language-group {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -22618,7 +23030,7 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
     grid-column: 2;
     grid-row: 1;
     min-width: 0;
-    margin: 0;
+    margin: 0 0 20px;
     padding-inline: 0;
   }
   .desktop-browser .settings-shell[data-settings-layout="panels"] .settings-panel-body {
@@ -23192,12 +23604,17 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
 .desktop-browser .settings-shell .settings-design-card .settings-row-copy { min-width:0; }
 .desktop-browser .settings-shell .settings-design-card .settings-row-title { font-size:14px; }
 .desktop-browser .settings-shell .settings-design-card .settings-row-subtitle { font-size:12px; line-height:1.5; }
+.desktop-browser .settings-shell .settings-appearance-content > .settings-group-heading { margin-bottom:8px; }
+.desktop-browser .settings-shell .settings-appearance-colors .settings-appearance-swatches { margin-top:0; }
 .desktop-browser .settings-shell .settings-appearance-swatches { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:10px; margin:24px 0; }
 .desktop-browser .settings-shell .settings-appearance-swatches .settings-theme-card { min-width:0; min-height:112px; padding:12px 6px; border-radius:13px; }
 .desktop-browser .settings-shell .settings-appearance-swatches .settings-theme-name { font-size:12px; white-space:normal; }
-.desktop-browser .settings-shell .settings-custom-color-row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px; border-top:1px solid var(--settings-card-edge); padding:18px 0; }
+.desktop-browser .settings-shell .settings-custom-color-row { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:16px; border-top:1px solid var(--settings-card-edge); padding:18px 0; }
 .desktop-browser .settings-shell .settings-custom-color-row label { display:flex; align-items:center; gap:16px; font-size:14px; }
-.desktop-browser .settings-shell .settings-custom-color-row input { width:54px; height:44px; padding:4px; border:1px solid var(--settings-card-edge); border-radius:9px; background:var(--bg-elevated); cursor:pointer; }
+.desktop-browser .settings-shell .settings-custom-color-row input { flex:0 0 64px; width:64px; height:44px; padding:0; border:0; border-radius:12px; background:transparent; cursor:pointer; appearance:none; -webkit-appearance:none; overflow:hidden; }
+.desktop-browser .settings-shell .settings-custom-color-row input::-webkit-color-swatch-wrapper { padding:0; }
+.desktop-browser .settings-shell .settings-custom-color-row input::-webkit-color-swatch { border:0; border-radius:12px; }
+.desktop-browser .settings-shell .settings-custom-color-row input::-moz-color-swatch { border:0; border-radius:12px; }
 .desktop-browser .settings-shell .settings-custom-hex { padding:10px 14px; min-height:44px; border:1px solid var(--settings-card-edge); border-radius:9px; background:var(--bg-elevated); color:var(--text-color); font:inherit; font-size:13px; cursor:pointer; }
 .desktop-browser .settings-shell :is(.settings-custom-hex,[data-appearance-color]):focus-visible { outline:2px solid var(--focus-color); outline-offset:3px; }
 .desktop-browser .settings-shell .settings-fusion-sources .settings-subsection-card { padding:0; margin:0; border:0; background:transparent; }
@@ -23211,9 +23628,8 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
 @media (min-width:1280px) {
  .desktop-browser .settings-shell .settings-appearance-details { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; align-items:start; }
  .desktop-browser .settings-shell .settings-fusion-workspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:0 24px; align-items:start; }
- .desktop-browser .settings-shell .settings-fusion-display { grid-column:1; grid-row:1; }
+ .desktop-browser .settings-shell .settings-fusion-settings { min-width:0; grid-column:1; grid-row:1; }
  .desktop-browser .settings-shell .settings-fusion-live-example { grid-column:2; grid-row:1; }
- .desktop-browser .settings-shell .settings-fusion-sources { grid-column:1 / -1; }
 }
 @media (max-width:1279px) {
  .desktop-browser .settings-shell .settings-appearance-swatches { grid-template-columns:repeat(4,minmax(0,1fr)); }
@@ -23976,4 +24392,4080 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
   .desktop-browser .settings-shell .desktop-plugin-repository .desktop-plugin-source-list > .desktop-plugin-source > .desktop-plugin-source-actions {
     justify-content: flex-start;
   }
+}
+
+/* The persistent Sidebar is a viewport overlay. Screens have rail-specific
+   clearances and page offsets for the floating rail; those must not shrink or
+   slide the Sidebar on any of them. */
+html[data-nav-style="sidepanel"][data-layout][data-nav-placement="sidebar"][data-nav-rail-corner][data-nav-sidebar-side].desktop-browser[data-device]
+  #app
+  .desktop-navigation {
+  top: 0;
+  bottom: 0;
+  height: auto;
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+  transition: width 220ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-nav-style="sidepanel"][data-layout][data-nav-placement="sidebar"][data-nav-rail-corner][data-nav-sidebar-side].desktop-browser[data-device]
+    #app
+    .desktop-navigation {
+    transition: none;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Side rail: the ball becomes the menu.
+
+   The panel is anchored over the trigger's corner, keeping the 10px content
+   gap as a header. Closed, that same panel is clipped to the ball's 46px
+   corner; open, the clip expands to the full rounded panel. The standalone
+   reveal ball is hidden while open, so the expanding surface is the menu
+   itself and the X inside its header is the only close control.
+
+   Choosing Search morphs this open box sideways into a horizontal search
+   bar; desktopNavigation animates the measured box while these rules give it
+   its search-shaped post-open state.
+   --------------------------------------------------------------------------- */
+html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser {
+  --rail-menu-closed-clip: inset(0 0 calc(100% - 46px) calc(100% - 46px) round 23px);
+  --rail-close-top: 0;
+  --rail-close-right: 0;
+  --rail-close-bottom: auto;
+  --rail-close-left: auto;
+  --rail-back-top: var(--browser-nav-rail-top);
+  --rail-back-right: var(--browser-nav-rail-inset);
+  --rail-back-bottom: auto;
+  --rail-back-left: auto;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"][data-nav-rail-corner="bottom-right"].desktop-browser {
+  --rail-menu-closed-clip: inset(calc(100% - 46px) 0 0 calc(100% - 46px) round 23px);
+  --rail-close-top: auto;
+  --rail-close-right: 0;
+  --rail-close-bottom: 0;
+  --rail-close-left: auto;
+  --rail-back-top: auto;
+  --rail-back-right: var(--browser-nav-rail-inset);
+  --rail-back-bottom: var(--browser-nav-rail-bottom);
+  --rail-back-left: auto;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"][data-nav-rail-corner="bottom-left"].desktop-browser {
+  --rail-menu-closed-clip: inset(calc(100% - 46px) calc(100% - 46px) 0 0 round 23px);
+  --rail-close-top: auto;
+  --rail-close-right: auto;
+  --rail-close-bottom: 0;
+  --rail-close-left: 0;
+  --rail-back-top: auto;
+  --rail-back-right: auto;
+  --rail-back-bottom: var(--browser-nav-rail-bottom);
+  --rail-back-left: var(--browser-nav-rail-inset);
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+  .desktop-navigation {
+  transform: none;
+  opacity: 0;
+  pointer-events: none;
+  clip-path: var(--rail-menu-closed-clip);
+  transition:
+    clip-path 240ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    opacity 0s linear 240ms;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"].nav-rail-open.desktop-browser
+  .desktop-navigation {
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+  clip-path: inset(0 0 0 0 round 22px);
+  transition:
+    clip-path 240ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    opacity 0s linear 0s;
+}
+
+/* The trigger is only the close control while the panel is the surface. It
+   returns after the panel has collapsed, never floating over an open menu. */
+html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+  .desktop-navigation-reveal {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    transform 220ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    color 160ms ease,
+    opacity 0s linear 240ms,
+    visibility 0s linear 240ms;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"].nav-rail-open.desktop-browser
+  .desktop-navigation-reveal {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    transform 220ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    color 160ms ease,
+    opacity 0s linear 0s,
+    visibility 0s linear 0s;
+}
+
+.desktop-browser .desktop-navigation-rail-close {
+  display: none;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+  .desktop-navigation-rail-close {
+  position: absolute;
+  top: var(--rail-close-top);
+  right: var(--rail-close-right);
+  bottom: var(--rail-close-bottom);
+  left: var(--rail-close-left);
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+  .desktop-navigation-rail-close
+  svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+  .desktop-navigation-rail-close:focus-visible {
+  color: var(--text-color);
+  outline: 2px solid rgb(var(--secondary-color-rgb) / 0.72);
+  outline-offset: 2px;
+}
+
+/* Search turns the open menu into a wide, short bar. desktopNavigation
+   animates between the measured menu and search boxes; these rules describe
+   the settled search state. */
+html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+  .desktop-navigation.is-search-open {
+  width: min(420px, calc(100vw - 2 * var(--browser-nav-rail-inset)));
+  max-width: none;
+  height: 62px;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  overflow: hidden;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+  .desktop-navigation.is-search-open
+  .desktop-navigation-rail-close {
+  display: none;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+  .desktop-navigation.is-search-open
+  .desktop-navigation-search {
+  inset-block-end: 0;
+  min-height: 0;
+  padding-inline: 16px 4px;
+}
+
+/* On mobile layouts the centered Search title sits where this wide bar
+   lands; hide it while the bar is open so the heading cannot show through. */
+html[data-layout="mobile"][data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser:has(
+    .desktop-navigation.is-search-open
+  )
+  #search
+  .search-page-header {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* Suggestions stay outside the search bar so the bar can remain compact on
+   every navigation placement. desktopNavigation places this panel against
+   the active search form. */
+.desktop-navigation-search-suggestions {
+  position: fixed;
+  z-index: 40;
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  box-sizing: border-box;
+  max-height: min(56vh, 380px);
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 18px;
+  background: rgba(18, 18, 20, 0.92);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.42);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  color: var(--text-color);
+  scrollbar-width: thin;
+}
+
+.desktop-navigation-search-suggestions.is-open {
+  display: flex;
+}
+
+.desktop-navigation-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.desktop-navigation-suggestion:hover,
+.desktop-navigation-suggestion:focus-visible {
+  background: rgb(255 255 255 / 0.09);
+}
+
+.desktop-navigation-suggestion:focus-visible {
+  outline: 2px solid rgb(var(--secondary-color-rgb) / 0.85);
+  outline-offset: -2px;
+}
+
+.desktop-navigation-suggestion-poster {
+  display: inline-flex;
+  flex: 0 0 32px;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 48px;
+  border-radius: 7px;
+  background: rgb(255 255 255 / 0.08);
+  color: var(--text-secondary);
+  object-fit: cover;
+  overflow: hidden;
+}
+
+.desktop-navigation-suggestion-poster .material-icons {
+  font-size: 18px;
+}
+
+.desktop-navigation-suggestion-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.desktop-navigation-suggestion-title {
+  overflow: hidden;
+  color: var(--text-color);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-navigation-suggestion-meta {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------------
+   Where a screen has no rail, Back takes its place: the same glass ball in
+   the rail's chosen corner. It stays a Back control (no menu) and keeps the
+   screen's existing handler by restyling the rendered button.
+   --------------------------------------------------------------------------- */
+html[data-nav-style="rail"][data-nav-placement="sidebar"]
+  .desktop-browser
+  :is(
+    #detail .detail-desktop-back-button,
+    #castDetail .detail-desktop-back-button,
+    #stream .stream-desktop-back-button,
+    #folderDetail .folder-detail-desktop-back,
+    #folderDetail .folder-detail-mobile-back,
+    #discover .discover-desktop-back-button,
+    #catalogSeeAll .catalog-seeall-browser-back,
+    #collectionEdit .desktop-collection-editor-back,
+    #collectionFolderEdit .desktop-collection-editor-back
+  ) {
+  position: fixed;
+  top: var(--rail-back-top);
+  right: var(--rail-back-right);
+  bottom: var(--rail-back-bottom);
+  left: var(--rail-back-left);
+  z-index: 31;
+  box-sizing: border-box;
+  width: 46px;
+  height: 46px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 50%;
+  background: rgba(18, 18, 20, 0.78);
+  color: var(--text-secondary);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  transform: none;
+  transition:
+    transform 220ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    color 160ms ease;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"]
+  .desktop-browser
+  :is(
+    #detail .detail-desktop-back-button,
+    #castDetail .detail-desktop-back-button,
+    #stream .stream-desktop-back-button,
+    #folderDetail .folder-detail-desktop-back,
+    #folderDetail .folder-detail-mobile-back,
+    #discover .discover-desktop-back-button,
+    #catalogSeeAll .catalog-seeall-browser-back,
+    #collectionEdit .desktop-collection-editor-back,
+    #collectionFolderEdit .desktop-collection-editor-back
+  )
+  .round-back-icon {
+  width: 20px;
+  height: 20px;
+}
+
+/* Mobile layouts render a heading Back instead of the fixed desktop button.
+   The rail ball replaces that heading control on these screens. */
+html[data-nav-style="rail"][data-nav-placement="sidebar"]
+  .desktop-browser
+  :is(
+    #detail .detail-desktop-back-button,
+    #castDetail .detail-desktop-back-button,
+    #stream .stream-desktop-back-button,
+    #collectionEdit .desktop-collection-editor-back,
+    #collectionFolderEdit .desktop-collection-editor-back
+  ) {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"]
+  .desktop-browser
+  :is(
+    #detail .detail-heading-back,
+    #stream .stream-page-heading-back,
+    #collectionEdit .collection-editor-mobile-back,
+    #collectionFolderEdit .collection-editor-mobile-back
+  ) {
+  display: none !important;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"]
+  .desktop-browser
+  :is(
+    #detail .detail-desktop-back-button,
+    #castDetail .detail-desktop-back-button,
+    #stream .stream-desktop-back-button,
+    #folderDetail .folder-detail-desktop-back,
+    #folderDetail .folder-detail-mobile-back,
+    #discover .discover-desktop-back-button,
+    #catalogSeeAll .catalog-seeall-browser-back,
+    #collectionEdit .desktop-collection-editor-back,
+    #collectionFolderEdit .desktop-collection-editor-back
+  ):focus-visible {
+  color: var(--text-color);
+  outline: 2px solid rgb(var(--secondary-color-rgb) / 0.72);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+    .desktop-navigation-rail-close:hover {
+    color: var(--secondary-color);
+  }
+
+  html[data-nav-style="rail"][data-nav-placement="sidebar"]
+    .desktop-browser
+    :is(
+      #detail .detail-desktop-back-button,
+      #castDetail .detail-desktop-back-button,
+      #stream .stream-desktop-back-button,
+      #folderDetail .folder-detail-desktop-back,
+      #folderDetail .folder-detail-mobile-back,
+      #discover .discover-desktop-back-button,
+      #catalogSeeAll .catalog-seeall-browser-back,
+      #collectionEdit .desktop-collection-editor-back,
+      #collectionFolderEdit .desktop-collection-editor-back
+    ):hover {
+    color: var(--secondary-color);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+    .desktop-navigation,
+  html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+    .desktop-navigation-reveal,
+  html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+    .desktop-navigation-rail-close {
+    transition: none;
+  }
+}
+
+/* Content & Discovery: addon cards mirror the plugin cards while the existing
+   drag handle keeps its current control and reorder behavior. */
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 18px;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+  background: transparent;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-list > .desktop-addon-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 18px;
+  border: 1px solid var(--settings-card-edge);
+  border-radius: 18px;
+  background: var(--settings-card-wash), var(--bg-elevated);
+  transition: border-color 140ms ease, background-color 140ms ease, transform 140ms ease;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-list > .desktop-addon-card + .desktop-addon-card {
+  border-top: 1px solid var(--settings-card-edge);
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-list > .desktop-addon-card.is-dragging {
+  opacity: 0.58;
+  border-style: dashed;
+  transform: scale(0.99);
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-list > .desktop-addon-card.is-drag-over {
+  border-color: rgb(var(--secondary-color-rgb) / 0.9);
+  box-shadow: inset 0 3px 0 rgb(var(--secondary-color-rgb) / 0.9);
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-card-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-logo {
+  display: inline-flex;
+  flex: 0 0 54px;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 54px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.055);
+  color: var(--text-secondary);
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-logo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-logo [hidden] {
+  display: none !important;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-logo .material-icons {
+  font-size: 28px;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-card-copy {
+  min-width: 0;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-card h2 {
+  margin: 0;
+  overflow: visible;
+  color: var(--text-color);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-version {
+  flex: initial;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-card-side {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-card-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-icon-button .material-icons {
+  font-size: 22px;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-icon-button[data-addon-refresh] {
+  color: var(--secondary-color);
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-icon-button-danger {
+  color: #e88792;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-icon-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-icon-button:focus-visible {
+  outline: 2px solid rgb(var(--secondary-color-rgb) / 0.75);
+  outline-offset: 2px;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.055);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-badge.is-active {
+  background: rgb(var(--secondary-color-rgb) / 0.14);
+  color: var(--secondary-color);
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-badge.is-muted {
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--text-tertiary);
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-description {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-meta {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (hover: hover) and (pointer: fine) {
+  .desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-icon-button:not(:disabled):hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-color);
+  }
+  .desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-icon-button-danger:not(:disabled):hover {
+    color: #ff9daa;
+  }
+  .desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-list > .desktop-addon-card:hover {
+    border-color: rgba(255, 255, 255, 0.22);
+  }
+}
+@media (max-width: 1023px) {
+  .desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-list > .desktop-addon-card {
+    padding: 16px 14px;
+    column-gap: 12px;
+  }
+}
+@media (max-width: 640px) {
+  .desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-card-head {
+    flex-wrap: wrap;
+  }
+  .desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-card-brand {
+    gap: 12px;
+  }
+  .desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-logo {
+    flex-basis: 48px;
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+  }
+  .desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-card h2 {
+    font-size: 18px;
+  }
+  .desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-card-side {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+  }
+}
+
+/* Plugin scraper tests: progress lives on the Test controls; results stay beside
+   the scraper in one compact block instead of using the page-level status. */
+.desktop-browser .settings-shell .desktop-plugin-action:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-result {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.desktop-browser .settings-shell .desktop-plugin-test-result.is-failed {
+  border-color: rgba(255, 120, 140, 0.22);
+}
+.desktop-browser .settings-shell .desktop-plugin-test-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-media {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-badge {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-badge.is-success {
+  border-color: rgba(130, 205, 150, 0.24);
+  background: rgba(130, 205, 150, 0.12);
+  color: #a9dfb5;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-badge.is-warning {
+  border-color: rgba(242, 207, 139, 0.24);
+  background: rgba(242, 207, 139, 0.12);
+  color: #f2cf8b;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-badge.is-error {
+  border-color: rgba(255, 120, 140, 0.24);
+  background: rgba(255, 120, 140, 0.1);
+  color: #ff9daa;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-error {
+  color: #ff9daa;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-empty {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-samples {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-samples-label {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-titles {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-titles li {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-titles li::before {
+  content: "•";
+  flex: 0 0 auto;
+  color: var(--secondary-color);
+}
+.desktop-browser .settings-shell .desktop-plugin-test-failures {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-failures summary {
+  color: #f2cf8b;
+  cursor: pointer;
+  font-weight: 600;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-failures ul {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0 0 0 18px;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-failures li {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Integration hub cards use the same branded treatment as Tracking. */
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card] {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  align-items: center;
+  min-height: 84px;
+  padding: 14px 16px;
+  gap: 12px;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  border-radius: 18px;
+  background: #1a1a1f;
+  color: #fff;
+  box-shadow: 0 14px 32px rgb(0 0 0 / 0.18);
+  filter: saturate(0.72) brightness(0.78);
+  transition:
+    filter 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    background-color 140ms ease;
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card]::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  right: -24px;
+  bottom: -34px;
+  width: 152px;
+  height: 152px;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+  opacity: 0.15;
+  transform: rotate(-9deg);
+  pointer-events: none;
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card="debrid"] {
+  background:
+    radial-gradient(circle at 80% 20%, rgb(255 255 255 / 0.14), transparent 43%),
+    linear-gradient(120deg, #0c2b22 0%, #0e5c48 55%, #17a36e 100%);
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card="debrid"]::before {
+  background-image: url("/assets/icons/connected_services.svg");
+  opacity: 0.18;
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card="tmdb"] {
+  background:
+    radial-gradient(circle at 82% 20%, rgb(255 255 255 / 0.14), transparent 45%),
+    linear-gradient(120deg, #061d33 0%, #0a4c68 52%, #00a9d8 100%);
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card="tmdb"]::before {
+  right: -32px;
+  background-image: url("/assets/icons/tmdb_logo.svg");
+  filter: brightness(0) invert(1);
+  opacity: 0.13;
+}
+.desktop-browser
+  .settings-shell
+  .settings-integration-service[data-integration-card="tmdb"]
+  .settings-integration-icon {
+  flex-basis: 52px;
+  width: 52px;
+  padding: 4px;
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card="mdblist"] {
+  background:
+    radial-gradient(circle at 82% 20%, rgb(255 255 255 / 0.16), transparent 45%),
+    linear-gradient(120deg, #07518f 0%, #0c6bb6 52%, #0b4e8b 100%);
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card="mdblist"]::before {
+  background-image: url("/assets/icons/mdblist_logo.svg");
+  opacity: 0.13;
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card="animeskip"] {
+  background:
+    radial-gradient(circle at 82% 20%, rgb(255 255 255 / 0.14), transparent 45%),
+    linear-gradient(120deg, #170d3d 0%, #4a2bc7 52%, #0aa2e6 100%);
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card="animeskip"]::before {
+  background-image: url("/assets/icons/anime_skip_logo.svg");
+  filter: brightness(0) invert(1);
+  opacity: 0.14;
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card] .settings-integration-icon {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 6px;
+  border-radius: 12px;
+  background: rgb(0 0 0 / 0.2);
+  color: #fff;
+  font-size: 0;
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card] .settings-integration-icon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card] .settings-integration-copy {
+  position: relative;
+  z-index: 1;
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card] .settings-integration-name {
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card] .settings-integration-summary {
+  margin-top: 3px;
+  color: rgb(255 255 255 / 0.82);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card] .settings-integration-chevron {
+  position: relative;
+  z-index: 1;
+  color: #fff;
+}
+.desktop-browser
+  .settings-shell
+  .settings-integration-service[data-integration-card][aria-pressed="true"],
+.desktop-browser
+  .settings-shell
+  .settings-integration-service[data-integration-card][aria-expanded="true"],
+.desktop-browser
+  .settings-shell
+  .settings-integration-service[data-integration-card]:focus-visible {
+  filter: none;
+  border-color: rgb(255 255 255 / 0.72);
+  box-shadow:
+    0 16px 34px rgb(0 0 0 / 0.28),
+    inset 0 0 0 1px rgb(255 255 255 / 0.18);
+}
+@media (hover: hover) and (pointer: fine) {
+  .desktop-browser
+    .settings-shell
+    .settings-integration-service[data-integration-card]:not([aria-pressed="true"]):not(
+      [aria-expanded="true"]
+    ):hover {
+    filter: none;
+    border-color: rgb(255 255 255 / 0.32);
+  }
+}
+
+/* Appearance-style setting cards, shared by Connected Services and Tracking. */
+.desktop-browser .settings-shell .settings-setting-card-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+.desktop-browser .settings-shell .settings-setting-card-grid > .settings-action-row {
+  width: 100%;
+  min-height: 60px;
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--settings-list-edge);
+  border-radius: var(--settings-list-radius);
+  background: var(--settings-list-surface);
+  color: var(--text-color);
+  box-shadow: none;
+}
+.desktop-browser
+  .settings-shell
+  .settings-setting-card-grid
+  > .settings-action-row
+  .settings-row-title {
+  font-size: 16px;
+  line-height: 1.25;
+}
+.desktop-browser
+  .settings-shell
+  .settings-setting-card-grid
+  > .settings-action-row
+  .settings-row-subtitle {
+  font-size: 13px;
+  line-height: 1.35;
+}
+@media (hover: hover) and (pointer: fine) {
+  .desktop-browser
+    .settings-shell
+    .settings-setting-card-grid
+    > .settings-action-row:not(.is-disabled):hover {
+    border-color: rgb(255 255 255 / 0.16);
+    background: var(--focus-bg);
+  }
+}
+@media (min-width: 1024px) {
+  .desktop-browser
+    .settings-shell
+    .settings-setting-card-grid.settings-integration-rule-choices {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1280px) {
+  .desktop-browser
+    .settings-shell
+    .settings-setting-card-grid:not(.settings-integration-rule-choices) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Connected Services groups: headings sit outside their individual cards. */
+.desktop-browser .settings-shell .settings-integration-section {
+  min-width: 0;
+  margin-bottom: 28px;
+}
+.desktop-browser .settings-shell .settings-integration-section:last-child {
+  margin-bottom: 0;
+}
+.desktop-browser .settings-shell .settings-integration-section > .settings-group-heading {
+  margin-bottom: 10px;
+}
+.desktop-browser .settings-shell .settings-integration-section > .settings-integration-hint {
+  margin: -2px 0 12px;
+}
+.desktop-browser .settings-shell .settings-integration-section .settings-integration-rule {
+  margin-top: 24px;
+}
+.desktop-browser
+  .settings-shell
+  .settings-integration-section
+  .settings-integration-rule
+  > .settings-group-heading {
+  margin-bottom: 10px;
+}
+
+/* Tracking keeps the panel as the only outer box; its four cards sit directly
+   inside it, and Sources & Behavior stays open with headed card groups. */
+.desktop-browser .settings-shell .settings-desktop-tracking-stack {
+  gap: 14px;
+}
+.desktop-browser .settings-shell .settings-tracking-behavior {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--settings-list-edge);
+  border-radius: var(--settings-list-radius);
+  background: var(--settings-list-surface);
+}
+.desktop-browser .settings-shell .settings-tracking-behavior-head {
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--settings-list-edge);
+}
+.desktop-browser .settings-shell .settings-tracking-behavior-head .settings-row-title {
+  color: var(--text-color);
+  font-size: 16px;
+  line-height: 1.25;
+}
+.desktop-browser .settings-shell .settings-tracking-behavior-head .settings-row-subtitle {
+  margin-top: 2px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.desktop-browser .settings-shell .settings-tracking-behavior-body {
+  display: grid;
+  gap: 20px;
+  padding: 18px;
+}
+.desktop-browser .settings-shell .settings-tracking-behavior-group {
+  min-width: 0;
+}
+.desktop-browser .settings-shell .settings-tracking-behavior-group > .settings-group-heading {
+  margin-bottom: 10px;
+}
+.desktop-browser
+  .settings-shell
+  .settings-tracking-behavior
+  .settings-setting-card-grid
+  > .settings-action-row {
+  background: rgba(255, 255, 255, 0.035);
+}
+
+/* On mobile and tablet the service tabs are full-width cards; let the brand
+   artwork cover the card instead of sitting in a small desktop-sized corner. */
+@media (max-width: 1279px) {
+  .desktop-browser .settings-shell .settings-integration-service[data-integration-card]::before {
+    inset: 0;
+    width: auto;
+    height: auto;
+    background-position: center;
+    background-size: cover;
+    opacity: 0.15;
+    transform: none;
+  }
+  .desktop-browser
+    .settings-shell
+    .settings-integration-service[data-integration-card="tmdb"]::before {
+    background-position: 72% center;
+  }
+  .desktop-browser
+    .settings-shell
+    .settings-integration-service[data-integration-card="mdblist"]::before {
+    background-position: 65% center;
+  }
+}
+
+/* The accordion wrapper is invisible on narrow screens: the brand card itself
+   owns the rounded edge, so artwork reaches the corners without a second frame. */
+@media (max-width: 1023px) {
+  .desktop-browser .settings-shell .settings-integration-topic,
+  .desktop-browser .settings-shell .settings-integration-topic:not(.is-open) {
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .desktop-browser .settings-shell .settings-integration-topic.is-open {
+    border-color: transparent;
+  }
+  .desktop-browser
+    .settings-shell
+    .settings-integration-topic
+    .settings-integration-service-body {
+    padding: 14px 0 6px;
+  }
+}
+
+/* Keep a clear gap between a section's subtitle and the content panel on wide
+   screens; narrow layouts already carry their own sticky-bar spacing. */
+@media (min-width: 601px) {
+  .desktop-browser .settings-shell .settings-content-header,
+  .desktop-browser .settings-shell[data-settings-nav-mode] .settings-content-header {
+    margin-bottom: 20px;
+  }
+}
+
+/* About: keep the brand block and action groups on the panel itself, with
+   headings outside the cards instead of one large wrapper card. */
+.desktop-browser .settings-shell .settings-about-brand {
+  padding: 0 0 22px;
+}
+.desktop-browser .settings-shell .settings-about-group {
+  min-width: 0;
+  margin-bottom: 26px;
+}
+.desktop-browser .settings-shell .settings-about-group:last-child {
+  margin-bottom: 0;
+}
+.desktop-browser .settings-shell .settings-about-group > .settings-group-heading {
+  margin-bottom: 10px;
+}
+
+/* Connected-service dialogs use the browser settings language: a compact
+   header, a QR/details row, and separate footer actions instead of the shared
+   TV option pill. */
+.desktop-browser .settings-shell .settings-dialog.settings-debrid-auth-dialog {
+  width: min(504px, calc(100vw - 32px));
+  max-width: min(504px, calc(100vw - 32px));
+  max-height: min(760px, calc(100dvh - 32px));
+  padding: 24px;
+  gap: 16px;
+  text-align: left;
+  border-radius: 20px;
+  overflow-y: auto;
+}
+.desktop-browser .settings-shell .settings-dialog.settings-debrid-auth-dialog.is-connected {
+  width: min(420px, calc(100vw - 32px));
+  max-width: min(420px, calc(100vw - 32px));
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-dialog-title {
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.25;
+  text-align: left;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-copy {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: left;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-body {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16px;
+  width: 100%;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-grid {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+  width: 100%;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-qr-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 180px;
+  height: 180px;
+  padding: 12px;
+  box-sizing: border-box;
+  border-radius: 16px;
+  background: #fff;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-qr {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-details {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  min-width: 0;
+  padding-top: 2px;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-code {
+  color: var(--text-color);
+  font-size: 30px;
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: 0.1em;
+  text-align: left;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-url {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  gap: 8px;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-action {
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid var(--settings-list-edge);
+  border-radius: 10px;
+  background: var(--settings-list-surface);
+  color: var(--text-color);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-action[data-debrid-auth-action="open"] {
+  border-color: color-mix(in srgb, var(--secondary-color) 55%, transparent);
+  background: color-mix(in srgb, var(--secondary-color) 14%, transparent);
+}
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog
+  .settings-debrid-auth-action:hover,
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog
+  .settings-debrid-auth-action:focus-visible {
+  border-color: var(--focus-color, #fff);
+  background: var(--focus-bg, #303030);
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-status {
+  justify-content: center;
+  gap: 8px;
+  min-height: 20px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-loading {
+  justify-content: center;
+  gap: 8px;
+  min-height: 64px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-error {
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  padding: 12px 14px;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 138, 128, 0.28);
+  border-radius: 12px;
+  background: rgba(255, 138, 128, 0.08);
+  color: #ffb4ad;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-error strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-dialog-list {
+  display: flex;
+  flex-direction: row;
+  justify-content: stretch;
+  gap: 10px;
+  width: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog
+  .settings-dialog-list
+  > .settings-dialog-option {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 14px;
+  justify-content: center;
+  text-align: center;
+  border: 1px solid var(--settings-list-edge);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--text-color);
+  transform: none;
+}
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog
+  .settings-dialog-list
+  > .settings-dialog-option[aria-pressed] {
+  justify-content: center;
+}
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog
+  .settings-dialog-list
+  > .settings-dialog-option
+  .settings-dialog-option-label {
+  width: 100%;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+}
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog
+  .settings-dialog-list
+  > .settings-dialog-option:hover {
+  background: var(--settings-control-hover);
+}
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog
+  .settings-dialog-list
+  > .settings-dialog-option.focused,
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog
+  .settings-dialog-list
+  > .settings-dialog-option:focus-visible {
+  border-color: rgb(var(--secondary-color-rgb) / 0.75) !important;
+  background: rgb(var(--secondary-color-rgb) / 0.22);
+  color: var(--text-color);
+  box-shadow: 0 0 0 2px rgb(var(--secondary-color-rgb) / 0.18);
+}
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog:not(.is-connected)
+  .settings-dialog-list
+  > .settings-dialog-option[data-dialog-option-id="cancel"] {
+  border-color: rgba(255, 138, 128, 0.32);
+  background: rgba(255, 138, 128, 0.08);
+  color: #ffb4ad;
+}
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog:not(.is-connected)
+  .settings-dialog-list
+  > .settings-dialog-option[data-dialog-option-id="cancel"]:hover,
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog:not(.is-connected)
+  .settings-dialog-list
+  > .settings-dialog-option[data-dialog-option-id="cancel"].focused,
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog:not(.is-connected)
+  .settings-dialog-list
+  > .settings-dialog-option[data-dialog-option-id="cancel"]:focus-visible {
+  border-color: rgba(255, 138, 128, 0.72) !important;
+  background: rgba(255, 138, 128, 0.16);
+  color: #ffd0ca;
+  box-shadow: 0 0 0 2px rgba(255, 138, 128, 0.16);
+}
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog
+  .settings-dialog-list
+  > .settings-dialog-option[data-dialog-option-id="disconnect"] {
+  border-color: rgba(255, 138, 128, 0.32);
+  background: rgba(255, 138, 128, 0.1);
+  color: #ffb4ad;
+}
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog
+  .settings-dialog-list
+  > .settings-dialog-option[data-dialog-option-id="disconnect"]:hover,
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog
+  .settings-dialog-list
+  > .settings-dialog-option[data-dialog-option-id="disconnect"].focused {
+  border-color: rgba(255, 138, 128, 0.72) !important;
+  background: rgba(255, 138, 128, 0.17);
+  color: #ffd0ca;
+  box-shadow: 0 0 0 2px rgba(255, 138, 128, 0.16);
+}
+@media (max-width: 520px) {
+  .desktop-browser .settings-shell .settings-dialog.settings-debrid-auth-dialog {
+    padding: 20px;
+    border-radius: 18px;
+  }
+  .desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-qr-frame {
+    margin-inline: auto;
+  }
+  .desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-details {
+    align-items: center;
+    text-align: center;
+  }
+  .desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-code,
+  .desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-url {
+    width: 100%;
+    text-align: center;
+  }
+}
+
+/* Back controls share one interaction language. Circular glass controls
+   strengthen their glass and lift slightly; bare heading chevrons stay plain
+   and reveal a soft halo on hover or keyboard focus. */
+.desktop-browser
+  :is(
+    .settings-section-back,
+    .profile-desktop-back-button,
+    .profile-pin-desktop-back,
+    .desktop-collection-editor-back,
+    .desktop-qr-back-button,
+    .debug-console-back,
+    .party-screen-back
+  ),
+html:not([data-layout="mobile"])
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .stream-desktop-back-button,
+    .folder-detail-desktop-back,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back
+  ),
+.desktop-browser
+  :is(
+    .detail-heading-back,
+    .stream-page-heading-back,
+    .collection-editor-mobile-back,
+    .folder-detail-mobile-back,
+    .debug-console-mobile-back,
+    .player-desktop-back-button,
+    .startup-loading-back
+  ),
+html[data-layout="mobile"]
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back
+  ) {
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    color 140ms ease,
+    opacity 140ms ease,
+    transform 140ms ease !important;
+}
+
+.desktop-browser
+  :is(
+    .detail-heading-back,
+    .stream-page-heading-back,
+    .collection-editor-mobile-back,
+    .folder-detail-mobile-back,
+    .debug-console-mobile-back,
+    .player-desktop-back-button,
+    .startup-loading-back
+  ),
+html[data-layout="mobile"]
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back
+  ) {
+  isolation: isolate;
+}
+
+:is(
+    .desktop-browser .detail-heading-back,
+    .desktop-browser .stream-page-heading-back,
+    .desktop-browser .collection-editor-mobile-back,
+    .desktop-browser .folder-detail-mobile-back,
+    .desktop-browser .debug-console-mobile-back,
+    .desktop-browser .player-desktop-back-button,
+    .desktop-browser .startup-loading-back,
+    html[data-layout="mobile"] .desktop-browser .detail-desktop-back-button,
+    html[data-layout="mobile"] .desktop-browser .discover-desktop-back-button,
+    html[data-layout="mobile"] .desktop-browser .catalog-seeall-browser-back
+  )::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: -1;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 0 0 0 rgb(var(--secondary-color-rgb) / 0);
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  transition:
+    opacity 140ms ease,
+    box-shadow 140ms ease;
+  pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .desktop-browser
+    :is(
+      .settings-section-back,
+      .profile-desktop-back-button,
+      .profile-pin-desktop-back,
+      .desktop-collection-editor-back,
+      .desktop-qr-back-button,
+      .debug-console-back,
+      .party-screen-back
+    ):hover,
+  html:not([data-layout="mobile"])
+    .desktop-browser
+    :is(
+      .detail-desktop-back-button,
+      .stream-desktop-back-button,
+      .folder-detail-desktop-back,
+      .discover-desktop-back-button,
+      .catalog-seeall-browser-back
+    ):hover {
+    background-color: rgba(18, 18, 20, 0.72) !important;
+    border-color: rgba(255, 255, 255, 0.34) !important;
+    transform: scale(1.04) !important;
+  }
+
+  .desktop-browser
+    :is(
+      .detail-heading-back,
+      .stream-page-heading-back,
+      .collection-editor-mobile-back,
+      .folder-detail-mobile-back,
+      .debug-console-mobile-back,
+      .player-desktop-back-button,
+      .startup-loading-back
+    ):hover,
+  html[data-layout="mobile"]
+    .desktop-browser
+    :is(
+      .detail-desktop-back-button,
+      .discover-desktop-back-button,
+      .catalog-seeall-browser-back
+    ):hover {
+    background-color: transparent !important;
+    border-color: transparent !important;
+  }
+
+  .desktop-browser
+    :is(
+      .detail-heading-back,
+      .stream-page-heading-back,
+      .collection-editor-mobile-back,
+      .folder-detail-mobile-back,
+      .debug-console-mobile-back,
+      .player-desktop-back-button,
+      .startup-loading-back
+    ):hover::before,
+  html[data-layout="mobile"]
+    .desktop-browser
+    :is(
+      .detail-desktop-back-button,
+      .discover-desktop-back-button,
+      .catalog-seeall-browser-back
+    ):hover::before {
+    opacity: 1 !important;
+  }
+
+  .desktop-browser
+    :is(
+      .settings-section-back,
+      .profile-desktop-back-button,
+      .profile-pin-desktop-back,
+      .desktop-collection-editor-back,
+      .desktop-qr-back-button,
+      .debug-console-back,
+      .party-screen-back
+    ):hover
+    :is(.round-back-icon, .player-desktop-back-icon, .material-icons, img),
+  html:not([data-layout="mobile"])
+    .desktop-browser
+    :is(
+      .detail-desktop-back-button,
+      .stream-desktop-back-button,
+      .folder-detail-desktop-back,
+      .discover-desktop-back-button,
+      .catalog-seeall-browser-back
+    ):hover
+    :is(.round-back-icon, .player-desktop-back-icon, .material-icons, img),
+  .desktop-browser
+    :is(
+      .detail-heading-back,
+      .stream-page-heading-back,
+      .collection-editor-mobile-back,
+      .folder-detail-mobile-back,
+      .debug-console-mobile-back,
+      .player-desktop-back-button,
+      .startup-loading-back
+    ):hover
+    :is(.round-back-icon, .player-desktop-back-icon, .material-icons, img),
+  html[data-layout="mobile"]
+    .desktop-browser
+    :is(
+      .detail-desktop-back-button,
+      .discover-desktop-back-button,
+      .catalog-seeall-browser-back
+    ):hover
+    :is(.round-back-icon, .player-desktop-back-icon, .material-icons, img) {
+    opacity: 1 !important;
+  }
+}
+
+.desktop-browser
+  :is(
+    .settings-section-back,
+    .profile-desktop-back-button,
+    .profile-pin-desktop-back,
+    .desktop-collection-editor-back,
+    .desktop-qr-back-button,
+    .debug-console-back,
+    .party-screen-back
+  ):focus-visible,
+html:not([data-layout="mobile"])
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .stream-desktop-back-button,
+    .folder-detail-desktop-back,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back
+  ):focus-visible {
+  background-color: rgba(18, 18, 20, 0.72) !important;
+  border-color: rgba(255, 255, 255, 0.34) !important;
+  transform: scale(1.04) !important;
+}
+
+.desktop-browser
+  :is(
+    .detail-heading-back,
+    .stream-page-heading-back,
+    .collection-editor-mobile-back,
+    .folder-detail-mobile-back,
+    .debug-console-mobile-back,
+    .player-desktop-back-button,
+    .startup-loading-back
+  ):focus-visible,
+html[data-layout="mobile"]
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back
+  ):focus-visible {
+  background-color: transparent !important;
+  border-color: transparent !important;
+  outline: none !important;
+}
+
+.desktop-browser
+  :is(
+    .detail-heading-back,
+    .stream-page-heading-back,
+    .collection-editor-mobile-back,
+    .folder-detail-mobile-back,
+    .debug-console-mobile-back,
+    .player-desktop-back-button,
+    .startup-loading-back
+  ):focus-visible::before,
+html[data-layout="mobile"]
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back
+  ):focus-visible::before {
+  box-shadow: 0 0 0 2px rgb(var(--secondary-color-rgb) / 0.9) !important;
+  opacity: 1 !important;
+}
+
+.desktop-browser
+  :is(
+    .settings-section-back,
+    .profile-desktop-back-button,
+    .profile-pin-desktop-back,
+    .desktop-collection-editor-back,
+    .desktop-qr-back-button,
+    .debug-console-back,
+    .party-screen-back
+  ):focus-visible,
+html:not([data-layout="mobile"])
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .stream-desktop-back-button,
+    .folder-detail-desktop-back,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back
+  ):focus-visible {
+  outline: 2px solid rgb(var(--secondary-color-rgb) / 0.9) !important;
+  outline-offset: 2px !important;
+}
+
+.desktop-browser
+  :is(
+    .settings-section-back,
+    .profile-desktop-back-button,
+    .profile-pin-desktop-back,
+    .desktop-collection-editor-back,
+    .desktop-qr-back-button,
+    .debug-console-back,
+    .party-screen-back
+  ):focus-visible
+  :is(.round-back-icon, .player-desktop-back-icon, .material-icons, img),
+html:not([data-layout="mobile"])
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .stream-desktop-back-button,
+    .folder-detail-desktop-back,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back
+  ):focus-visible
+  :is(.round-back-icon, .player-desktop-back-icon, .material-icons, img),
+.desktop-browser
+  :is(
+    .detail-heading-back,
+    .stream-page-heading-back,
+    .collection-editor-mobile-back,
+    .folder-detail-mobile-back,
+    .debug-console-mobile-back,
+    .player-desktop-back-button,
+    .startup-loading-back
+  ):focus-visible
+  :is(.round-back-icon, .player-desktop-back-icon, .material-icons, img),
+html[data-layout="mobile"]
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back
+  ):focus-visible
+  :is(.round-back-icon, .player-desktop-back-icon, .material-icons, img) {
+  opacity: 1 !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-nav-style="rail"][data-nav-placement="sidebar"]
+    .desktop-browser
+    :is(
+      .detail-desktop-back-button,
+      .stream-desktop-back-button,
+      .folder-detail-desktop-back,
+      .folder-detail-mobile-back,
+      .discover-desktop-back-button,
+      .catalog-seeall-browser-back,
+      .desktop-collection-editor-back
+    ):hover {
+    background-color: rgba(18, 18, 20, 0.9) !important;
+    border-color: rgba(255, 255, 255, 0.32) !important;
+    transform: scale(1.04) !important;
+  }
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"]
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .stream-desktop-back-button,
+    .folder-detail-desktop-back,
+    .folder-detail-mobile-back,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back,
+    .desktop-collection-editor-back
+  ):focus-visible {
+  background-color: rgba(18, 18, 20, 0.9) !important;
+  border-color: rgba(255, 255, 255, 0.32) !important;
+  transform: scale(1.04) !important;
+  outline: 2px solid rgb(var(--secondary-color-rgb) / 0.9) !important;
+  outline-offset: 2px !important;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"]
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .stream-desktop-back-button,
+    .folder-detail-desktop-back,
+    .folder-detail-mobile-back,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back,
+    .desktop-collection-editor-back
+  ):is(:hover, :focus-visible)::before {
+  opacity: 0 !important;
+}
+
+.desktop-browser
+  :is(
+    .settings-section-back,
+    .profile-desktop-back-button,
+    .profile-pin-desktop-back,
+    .desktop-collection-editor-back,
+    .desktop-qr-back-button,
+    .debug-console-back,
+    .party-screen-back,
+    .detail-heading-back,
+    .stream-page-heading-back,
+    .collection-editor-mobile-back,
+    .folder-detail-mobile-back,
+    .debug-console-mobile-back,
+    .player-desktop-back-button,
+    .startup-loading-back
+  ):active,
+html:not([data-layout="mobile"])
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .stream-desktop-back-button,
+    .folder-detail-desktop-back,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back
+  ):active,
+html[data-layout="mobile"]
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back
+  ):active {
+  transform: scale(0.96) !important;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"]
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .stream-desktop-back-button,
+    .folder-detail-desktop-back,
+    .folder-detail-mobile-back,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back,
+    .desktop-collection-editor-back
+  ):active {
+  transform: scale(0.96) !important;
+}
+
+/* Quick Setup tour. The card copies the browser sign-in card: the same dark
+   surface, 460px width, 20px corners and centred wordmark. Its options are
+   profile-scoped, so the Home trigger is per profile rather than per device. */
+body.quick-setup-tour-open {
+  overflow: hidden;
+}
+
+.desktop-browser .nuvio-dialog-backdrop.quick-setup-tour-backdrop {
+  background: rgba(3, 5, 10, 0.66);
+  -webkit-backdrop-filter: blur(6px) saturate(0.85);
+  backdrop-filter: blur(6px) saturate(0.85);
+}
+
+.desktop-browser .nuvio-dialog-panel.quick-setup-tour-panel {
+  width: auto;
+  max-width: none !important;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  gap: 0;
+  overflow: visible;
+}
+
+.desktop-browser .nuvio-dialog-panel.quick-setup-tour-panel > .nuvio-dialog-title {
+  display: none;
+}
+
+/* One fixed 460x660 footprint for every step, matching the sign-in card.
+   Longer step content scrolls inside the body instead of growing the card. */
+.desktop-browser .quick-setup-tour {
+  --quick-setup-tour-accent: var(--secondary-color, #5b96ff);
+  --quick-setup-tour-pad: clamp(24px, 3vw, 36px);
+  --quick-setup-tour-muted: rgba(255, 255, 255, 0.67);
+  --quick-setup-tour-border: rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  width: min(calc(100vw - 40px), 460px);
+  height: min(660px, calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px));
+  max-height: min(660px, calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px));
+  overflow: hidden;
+  box-sizing: border-box;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  color-scheme: dark;
+  background: rgba(18, 18, 22, 0.9);
+  border: 1px solid var(--quick-setup-tour-border);
+  border-radius: 20px;
+  box-shadow: 0 22px 64px rgba(0, 0, 0, 0.34);
+}
+
+.desktop-browser .quick-setup-tour-header {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: clamp(22px, 2.6vw, 32px) var(--quick-setup-tour-pad) 8px;
+}
+
+.desktop-browser .quick-setup-tour-logo {
+  display: block;
+  width: auto;
+  max-width: min(200px, 60%);
+  max-height: 44px;
+  height: auto;
+  object-fit: contain;
+}
+
+.desktop-browser .quick-setup-tour-progress {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.desktop-browser .quick-setup-tour-step-label {
+  color: rgba(255, 255, 255, 0.64);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.desktop-browser .quick-setup-tour-progress-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.desktop-browser .quick-setup-tour-progress-dot {
+  width: 18px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.desktop-browser .quick-setup-tour-progress-dot.is-done {
+  background: rgba(255, 255, 255, 0.46);
+}
+
+.desktop-browser .quick-setup-tour-progress-dot.is-current {
+  width: 24px;
+  background: var(--quick-setup-tour-accent);
+}
+
+.desktop-browser .quick-setup-tour-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px var(--quick-setup-tour-pad) 18px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
+.desktop-browser .quick-setup-tour-body::-webkit-scrollbar {
+  width: 8px;
+}
+
+.desktop-browser .quick-setup-tour-body::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.desktop-browser .quick-setup-tour-title {
+  margin: 0 0 8px;
+  padding: 0;
+  color: #ffffff;
+  font-size: clamp(26px, 2.8vw, 32px);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.desktop-browser .quick-setup-tour-lead {
+  max-width: 62ch;
+  margin: 0 0 20px;
+  color: var(--quick-setup-tour-muted);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.desktop-browser .quick-setup-tour-step.is-centered {
+  text-align: center;
+}
+
+.desktop-browser .quick-setup-tour-step.is-centered .quick-setup-tour-lead {
+  margin-inline: auto;
+}
+
+.desktop-browser .quick-setup-tour-step.is-centered .quick-setup-tour-agenda {
+  text-align: left;
+}
+
+.desktop-browser .quick-setup-tour-section-label {
+  margin: 20px 0 9px;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.desktop-browser .quick-setup-tour-section-help {
+  margin: -3px 0 11px;
+  color: var(--quick-setup-tour-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.desktop-browser .quick-setup-tour-hint {
+  margin: 13px 0 0;
+  color: var(--quick-setup-tour-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.desktop-browser .quick-setup-tour-agenda {
+  display: grid;
+  gap: 10px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.desktop-browser .quick-setup-tour-agenda-item,
+.desktop-browser .quick-setup-tour-limit {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  padding: 13px 14px;
+  border: 1px solid var(--quick-setup-tour-border);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.desktop-browser .quick-setup-tour-agenda-number {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: rgb(var(--secondary-color-rgb, 245 245 245) / 0.15);
+  color: var(--quick-setup-tour-accent);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.desktop-browser .quick-setup-tour-agenda-copy,
+.desktop-browser .quick-setup-tour-limit-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  color: var(--quick-setup-tour-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.desktop-browser .quick-setup-tour-limit-copy {
+  flex: 1 1 auto;
+  line-height: 1.45;
+}
+
+.desktop-browser .quick-setup-tour-agenda-copy strong,
+.desktop-browser .quick-setup-tour-limit-copy strong {
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.desktop-browser .quick-setup-tour-limits {
+  display: grid;
+  gap: 10px;
+}
+
+.desktop-browser .quick-setup-tour-limit {
+  padding: 14px;
+  border-radius: 14px;
+}
+
+.desktop-browser .quick-setup-tour-limit-mark {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: rgba(243, 182, 75, 0.16);
+  color: #f3b64b;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.desktop-browser .quick-setup-tour-inline-link {
+  color: var(--quick-setup-tour-accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.desktop-browser .quick-setup-tour-inline-link:hover {
+  text-decoration: underline;
+}
+
+.desktop-browser .quick-setup-tour-options {
+  display: grid;
+  gap: 9px;
+}
+
+.desktop-browser .quick-setup-tour-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 14px;
+  border: 1px solid var(--quick-setup-tour-border);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.025);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    transform 160ms ease;
+}
+
+.desktop-browser .quick-setup-tour-option:hover {
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+.desktop-browser .quick-setup-tour-option:active {
+  transform: scale(0.995);
+}
+
+.desktop-browser .quick-setup-tour-option.is-selected {
+  border-color: var(--quick-setup-tour-accent);
+  background: rgb(var(--secondary-color-rgb, 245 245 245) / 0.1);
+}
+
+.desktop-browser .quick-setup-tour-radio {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  border-radius: 50%;
+}
+
+.desktop-browser .quick-setup-tour-option.is-selected .quick-setup-tour-radio {
+  border-color: var(--quick-setup-tour-accent);
+}
+
+.desktop-browser
+  .quick-setup-tour-option.is-selected
+  .quick-setup-tour-radio::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--quick-setup-tour-accent);
+}
+
+.desktop-browser .quick-setup-tour-option-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.desktop-browser .quick-setup-tour-option-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.desktop-browser .quick-setup-tour-option-head strong {
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.desktop-browser .quick-setup-tour-option-copy {
+  color: var(--quick-setup-tour-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.desktop-browser .quick-setup-tour-option-caution {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(243, 182, 75, 0.2);
+  color: #edc47d;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.desktop-browser .quick-setup-tour-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--quick-setup-tour-muted);
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.desktop-browser .quick-setup-tour-pill.is-accent {
+  background: rgb(var(--secondary-color-rgb, 245 245 245) / 0.16);
+  color: var(--quick-setup-tour-accent);
+}
+
+.desktop-browser .quick-setup-tour-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 6px 0;
+}
+
+.desktop-browser .quick-setup-tour-setting-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.desktop-browser .quick-setup-tour-setting-copy strong {
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.desktop-browser .quick-setup-tour-setting-copy span {
+  color: var(--quick-setup-tour-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.desktop-browser .quick-setup-tour-switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease;
+}
+
+.desktop-browser .quick-setup-tour-switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition:
+    transform 160ms ease,
+    background-color 160ms ease;
+}
+
+.desktop-browser .quick-setup-tour-switch[aria-checked="true"] {
+  border-color: #ffffff;
+  background: #ffffff;
+}
+
+.desktop-browser .quick-setup-tour-switch[aria-checked="true"]::after {
+  background: #111111;
+  transform: translateX(18px);
+}
+
+.desktop-browser .quick-setup-tour-select-wrap {
+  position: relative;
+  margin-bottom: 14px;
+}
+
+.desktop-browser .quick-setup-tour-select {
+  width: 100%;
+  height: 44px;
+  box-sizing: border-box;
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 0 38px 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.07);
+  color: #ffffff;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.desktop-browser .quick-setup-tour-select:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.desktop-browser .quick-setup-tour-select:focus-visible {
+  outline: 2px solid var(--quick-setup-tour-accent);
+  outline-offset: 2px;
+}
+
+.desktop-browser .quick-setup-tour-select option {
+  background: #171b22;
+  color: #ffffff;
+}
+
+.desktop-browser .quick-setup-tour-select-wrap::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 16px;
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid var(--quick-setup-tour-muted);
+  border-bottom: 1.5px solid var(--quick-setup-tour-muted);
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+}
+
+/* The real Settings preview card renderer is reused here so the labels, sizes,
+   addon identity and download affordance stay identical to Settings. These
+   rules only supply the preview container and force light card text on the
+   fixed-dark tour surface. */
+.desktop-browser .quick-setup-tour .settings-source-live-preview {
+  max-width: none;
+  margin: 20px 0 0;
+  padding: 0;
+  background: transparent;
+  --text-color: #ffffff;
+  --text-secondary: rgba(255, 255, 255, 0.67);
+  --text-tertiary: rgba(255, 255, 255, 0.55);
+}
+
+.desktop-browser .quick-setup-tour .settings-live-preview-caption {
+  display: block;
+  margin-bottom: 8px;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.desktop-browser .quick-setup-tour .settings-live-preview-note {
+  margin: 0 0 14px;
+  color: var(--quick-setup-tour-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.desktop-browser
+  .quick-setup-tour
+  .settings-source-live-preview
+  .stream-route-card {
+  cursor: default;
+}
+
+.desktop-browser .quick-setup-tour-preview-empty {
+  margin: 0;
+  color: var(--quick-setup-tour-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.desktop-browser .quick-setup-tour-callout {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 11px 12px;
+  border: 1px solid rgba(243, 182, 75, 0.22);
+  border-radius: 12px;
+  background: rgba(243, 182, 75, 0.08);
+  color: var(--quick-setup-tour-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.desktop-browser .quick-setup-tour-callout strong {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.desktop-browser .quick-setup-tour-callout-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: rgba(243, 182, 75, 0.18);
+  color: #f3b64b;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.desktop-browser .quick-setup-tour-footer {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 14px var(--quick-setup-tour-pad) clamp(20px, 2.6vw, 28px);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.desktop-browser .quick-setup-tour-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.desktop-browser .quick-setup-tour-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 16px;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: #ffffff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    transform 120ms ease;
+}
+
+.desktop-browser .quick-setup-tour-button:active {
+  transform: scale(0.98);
+}
+
+.desktop-browser .quick-setup-tour-button.is-quiet {
+  background: transparent;
+  color: var(--quick-setup-tour-muted);
+}
+
+.desktop-browser .quick-setup-tour-button.is-quiet:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+}
+
+.desktop-browser .quick-setup-tour-button.is-secondary {
+  border-color: rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.07);
+  color: #ffffff;
+}
+
+.desktop-browser .quick-setup-tour-button.is-secondary:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.desktop-browser .quick-setup-tour-button.is-primary {
+  background: #ffffff;
+  color: #111111;
+}
+
+.desktop-browser .quick-setup-tour-button.is-primary:hover {
+  background: rgba(255, 255, 255, 0.86);
+  color: #111111;
+}
+
+.desktop-browser
+  .quick-setup-tour
+  :is(
+    .quick-setup-tour-option,
+    .quick-setup-tour-switch,
+    .quick-setup-tour-button,
+    .quick-setup-tour-select,
+    .quick-setup-tour-inline-link
+  ):focus-visible {
+  outline: 2px solid var(--quick-setup-tour-accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+  .desktop-browser .quick-setup-tour-header {
+    padding-top: 24px;
+  }
+
+  .desktop-browser .quick-setup-tour-lead {
+    margin-bottom: 16px;
+  }
+
+  .desktop-browser .quick-setup-tour-hint {
+    margin-top: 10px;
+  }
+
+  .desktop-browser .quick-setup-tour-section-label {
+    margin: 16px 0 7px;
+  }
+
+  .desktop-browser .quick-setup-tour-section-help {
+    margin-bottom: 9px;
+  }
+
+  .desktop-browser .quick-setup-tour .settings-live-preview-note {
+    margin-bottom: 12px;
+  }
+
+  .desktop-browser .quick-setup-tour-callout {
+    padding: 9px 10px;
+  }
+}
+
+@media (max-width: 480px) {
+  .desktop-browser .quick-setup-tour {
+    border-radius: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desktop-browser
+    .quick-setup-tour
+    :is(
+      .quick-setup-tour-option,
+      .quick-setup-tour-switch,
+      .quick-setup-tour-button
+    ) {
+    transition: none;
+  }
+}
+
+/* Episode Calendar: a Month grid with its day panel and an Agenda list. The
+   browser page owns the vertical scroll; only the calendar month grid and the
+   day/agenda cards have their own surfaces. */
+.desktop-browser .calendar-shell {
+  display: block;
+  min-height: 100vh;
+  height: auto;
+  overflow: visible;
+}
+
+.desktop-browser .calendar-shell.home-screen-shell.desktop-navigation-enabled > .calendar-main {
+  display: block;
+  width: 100%;
+  min-height: 100vh;
+  height: auto;
+  margin: 0;
+  padding: 104px clamp(28px, 3vw, 48px) 64px;
+  overflow: visible;
+  box-sizing: border-box;
+}
+
+.desktop-browser .calendar-header,
+.desktop-browser .calendar-content {
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+}
+
+.desktop-browser .calendar-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  margin-bottom: 22px;
+}
+
+.desktop-browser .calendar-header-copy {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  min-width: 0;
+}
+
+.desktop-browser .calendar-title {
+  margin: 0;
+  color: var(--text-color);
+  font-size: clamp(28px, 2.6vw, 38px);
+  font-weight: 650;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+}
+
+.desktop-browser .calendar-updating {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 1.2;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.desktop-browser .calendar-updating.is-visible {
+  opacity: 1;
+}
+
+.desktop-browser .calendar-view-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  padding: 4px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-elevated) 68%, transparent);
+}
+
+.desktop-browser .calendar-view-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.desktop-browser .calendar-view-mode svg {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 auto;
+}
+
+.desktop-browser .calendar-view-mode:hover {
+  background: color-mix(in srgb, var(--secondary-color) 9%, transparent);
+  color: var(--text-color);
+}
+
+.desktop-browser .calendar-view-mode.is-selected {
+  background: rgb(var(--secondary-color-rgb) / 0.16);
+  color: var(--secondary-color);
+}
+
+.desktop-browser .calendar-content {
+  min-width: 0;
+}
+
+.desktop-browser .calendar-month-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+  gap: 20px;
+  align-items: start;
+}
+
+.desktop-browser .calendar-month-main,
+.desktop-browser .calendar-day-panel {
+  border: 1px solid var(--border-color);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--bg-elevated) 62%, transparent);
+}
+
+.desktop-browser .calendar-month-main {
+  min-width: 0;
+  padding: 16px;
+}
+
+.desktop-browser .calendar-month-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  margin-bottom: 10px;
+}
+
+.desktop-browser .calendar-month-arrow {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.desktop-browser .calendar-month-arrow svg {
+  width: 20px;
+  height: 20px;
+}
+
+.desktop-browser .calendar-month-arrow:hover {
+  background: color-mix(in srgb, var(--secondary-color) 10%, transparent);
+  color: var(--text-color);
+}
+
+.desktop-browser .calendar-month-arrow.is-disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+
+.desktop-browser .calendar-month-arrow.is-disabled:hover {
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.desktop-browser .calendar-month-title {
+  min-width: 190px;
+  padding: 0 8px;
+  color: var(--text-color);
+  font-size: 19px;
+  font-weight: 650;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.desktop-browser .calendar-month-spacer {
+  flex: 1;
+}
+
+.desktop-browser .calendar-today-button,
+.desktop-browser .calendar-next-airing {
+  min-height: 34px;
+  padding: 0 13px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-elevated) 72%, transparent);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+
+.desktop-browser .calendar-today-button:hover,
+.desktop-browser .calendar-next-airing:hover {
+  border-color: color-mix(in srgb, var(--secondary-color) 42%, var(--border-color));
+  color: var(--text-color);
+}
+
+.desktop-browser .calendar-weekdays,
+.desktop-browser .calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.desktop-browser .calendar-weekday {
+  padding: 7px 0 6px;
+  color: var(--text-tertiary);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-align: center;
+}
+
+.desktop-browser .calendar-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  min-height: 92px;
+  padding: 7px 6px 6px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--bg-color) 38%, transparent);
+  color: var(--text-color);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.desktop-browser .calendar-cell:hover {
+  background: color-mix(in srgb, var(--secondary-color) 7%, var(--bg-elevated));
+}
+
+.desktop-browser .calendar-cell.has-items {
+  background: color-mix(in srgb, var(--bg-elevated) 76%, transparent);
+}
+
+.desktop-browser .calendar-cell.is-outside {
+  opacity: 0.42;
+}
+
+.desktop-browser .calendar-cell.is-today {
+  border-color: color-mix(in srgb, var(--secondary-color) 40%, transparent);
+}
+
+.desktop-browser .calendar-cell.is-today .calendar-cell-day {
+  color: var(--secondary-color);
+}
+
+.desktop-browser .calendar-cell.is-selected {
+  border-color: var(--secondary-color);
+  background: rgb(var(--secondary-color-rgb) / 0.11);
+}
+
+.desktop-browser .calendar-cell-day {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.desktop-browser .calendar-cell-artwork {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  margin-top: auto;
+}
+
+.desktop-browser .calendar-artwork-tile {
+  display: block;
+  width: 32px;
+  height: 46px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--text-color) 8%, transparent);
+}
+
+.desktop-browser .calendar-artwork-tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.desktop-browser .calendar-artwork-overflow {
+  color: var(--text-tertiary);
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1;
+}
+
+.desktop-browser .calendar-day-panel {
+  position: sticky;
+  top: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+}
+
+.desktop-browser .calendar-day-panel-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.desktop-browser .calendar-day-panel-title {
+  color: var(--text-color);
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.desktop-browser .calendar-day-panel-subtitle {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.desktop-browser .calendar-day-panel-subtitle.is-today {
+  color: var(--secondary-color);
+}
+
+.desktop-browser .calendar-day-list,
+.desktop-browser .calendar-agenda-row {
+  display: grid;
+  gap: 8px;
+}
+
+.desktop-browser .calendar-agenda-row {
+  grid-template-columns: repeat(auto-fill, minmax(300px, 340px));
+}
+
+.desktop-browser .calendar-agenda-row .calendar-episode-thumb {
+  width: 90px;
+  height: 52px;
+}
+
+.desktop-browser .calendar-agenda-row .calendar-episode-name {
+  font-size: 14px;
+}
+
+.desktop-browser .calendar-episode-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-color) 40%, transparent);
+  color: var(--text-color);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.desktop-browser .calendar-episode-row:hover {
+  border-color: color-mix(in srgb, var(--secondary-color) 36%, var(--border-color));
+  background: color-mix(in srgb, var(--secondary-color) 7%, var(--bg-elevated));
+}
+
+.desktop-browser .calendar-episode-thumb {
+  position: relative;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 64px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text-color) 8%, transparent);
+}
+
+.desktop-browser .calendar-episode-thumb img {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.desktop-browser .calendar-episode-thumb.is-blurred img {
+  filter: blur(9px);
+  transform: scale(1.16);
+}
+
+.desktop-browser .calendar-episode-thumb-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text-tertiary);
+  font-size: 22px;
+}
+
+.desktop-browser .calendar-episode-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.desktop-browser .calendar-episode-name,
+.desktop-browser .calendar-episode-line {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-browser .calendar-episode-name {
+  color: var(--text-color);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.desktop-browser .calendar-episode-line {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+
+.desktop-browser .calendar-episode-chip {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 2px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-color) 8%, transparent);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.desktop-browser .calendar-episode-chip.is-premiere,
+.desktop-browser .calendar-episode-chip.is-new-season {
+  background: rgb(var(--secondary-color-rgb) / 0.15);
+  color: var(--secondary-color);
+}
+
+.desktop-browser .calendar-episode-chip.is-upcoming {
+  background: rgba(243, 182, 75, 0.13);
+  color: #f3b64b;
+}
+
+.desktop-browser .calendar-day-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 22px 8px 18px;
+  color: var(--text-tertiary);
+  text-align: center;
+}
+
+.desktop-browser .calendar-empty-icon {
+  width: 30px;
+  height: 30px;
+  margin-bottom: 2px;
+  color: var(--text-tertiary);
+  opacity: 0.8;
+}
+
+.desktop-browser .calendar-day-empty-text {
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.desktop-browser .calendar-agenda {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.desktop-browser .calendar-agenda-day {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.desktop-browser .calendar-date-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 2px;
+  color: var(--text-color);
+  text-align: center;
+}
+
+.desktop-browser .calendar-date-badge.is-past {
+  opacity: 0.5;
+}
+
+.desktop-browser .calendar-date-badge.is-today .calendar-date-weekday,
+.desktop-browser .calendar-date-badge.is-today .calendar-date-day {
+  color: var(--secondary-color);
+}
+
+.desktop-browser .calendar-date-weekday,
+.desktop-browser .calendar-date-month {
+  color: var(--text-tertiary);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  line-height: 1.35;
+}
+
+.desktop-browser .calendar-date-day {
+  font-size: 25px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.desktop-browser .calendar-day-loading,
+.desktop-browser .calendar-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 180px;
+}
+
+.desktop-browser .calendar-day-loading .nuvio-loading-bar,
+.desktop-browser .calendar-loading .nuvio-loading-bar {
+  width: min(320px, 70%);
+}
+
+.desktop-browser .calendar-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 300px;
+  padding: 34px 24px;
+  border: 1px solid var(--border-color);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--bg-elevated) 50%, transparent);
+  text-align: center;
+}
+
+.desktop-browser .calendar-empty-state h2 {
+  margin: 2px 0 0;
+  color: var(--text-color);
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.desktop-browser .calendar-empty-state p {
+  max-width: 50ch;
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.desktop-browser
+  .calendar-shell
+  :is(
+    .calendar-cell,
+    .calendar-view-mode,
+    .calendar-month-arrow,
+    .calendar-today-button,
+    .calendar-next-airing,
+    .calendar-episode-row
+  ):focus-visible,
+.desktop-browser
+  .library-calendar-host
+  :is(
+    .calendar-cell,
+    .calendar-view-mode,
+    .calendar-month-arrow,
+    .calendar-today-button,
+    .calendar-next-airing,
+    .calendar-episode-row
+  ):focus-visible {
+  outline: 2px solid var(--focus-color, var(--secondary-color));
+  outline-offset: 2px;
+}
+
+/* Calendar is a view inside Library Saved now, not a page of its own. The
+   toolbar owns the Month/Agenda switch, so the host only carries calendar
+   content without the standalone calendar's full-page top padding. */
+.desktop-browser .library-calendar-host {
+  width: 100%;
+}
+
+/* The standalone Calendar centers its content in a 1440px column. Inside
+   Library that leaves the Calendar narrower than the toolbar it sits under,
+   so the embedded view follows the page width instead. */
+.desktop-browser .library-calendar-host .calendar-content {
+  max-width: none;
+  margin-inline: 0;
+}
+
+/* Let the embedded Calendar fill the rest of the desktop page rather than
+   floating as a short card in the middle of the screen. */
+@media (min-width: 901px) {
+  .desktop-browser
+    .library-shell.desktop-navigation-enabled
+    > .library-main.is-calendar-view {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .desktop-browser
+    .library-shell.desktop-navigation-enabled
+    .library-page.is-calendar-view {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .desktop-browser .library-page.is-calendar-view .library-calendar-view {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .desktop-browser .library-page.is-calendar-view .library-calendar-host {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .desktop-browser .library-page.is-calendar-view .calendar-embedded-view {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .desktop-browser
+    .library-page.is-calendar-view
+    .calendar-embedded-view
+    > .calendar-content {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .desktop-browser .library-page.is-calendar-view .calendar-empty-state {
+    flex: 1;
+  }
+}
+
+.desktop-browser
+  .library-primary-filter-row.is-calendar-only
+  .calendar-view-mode:focus-visible {
+  outline: 2px solid var(--focus-color, var(--secondary-color));
+  outline-offset: 2px;
+}
+
+@media (max-width: 900px) {
+  .desktop-browser .calendar-month-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .desktop-browser .calendar-day-panel {
+    position: static;
+  }
+}
+
+@media (max-width: 600px) {
+  .desktop-browser .calendar-shell.home-screen-shell.desktop-navigation-enabled > .calendar-main {
+    padding: calc(var(--browser-mobile-nav-clearance) + 10px) var(--browser-page-gutter)
+      calc(40px + var(--browser-safe-area-bottom));
+  }
+
+  .desktop-browser .calendar-header {
+    align-items: flex-start;
+    margin-bottom: 16px;
+  }
+
+  .desktop-browser .calendar-view-switcher {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .desktop-browser .calendar-view-mode {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+
+  .desktop-browser
+    .library-primary-filter-row.is-calendar-only
+    .calendar-view-switcher {
+    width: auto;
+    min-width: 0;
+    flex: 1 1 0;
+  }
+
+  .desktop-browser .calendar-month-main,
+  .desktop-browser .calendar-day-panel {
+    border-radius: 15px;
+    padding: 11px;
+  }
+
+  .desktop-browser .calendar-month-title {
+    min-width: 0;
+    padding: 0 4px;
+    font-size: 16px;
+  }
+
+  .desktop-browser .calendar-weekday {
+    font-size: 9px;
+  }
+
+  .desktop-browser .calendar-grid {
+    gap: 2px;
+  }
+
+  .desktop-browser .calendar-cell {
+    min-height: 62px;
+    gap: 4px;
+    padding: 5px 4px;
+    border-radius: 8px;
+  }
+
+  .desktop-browser .calendar-cell-day {
+    font-size: 10px;
+  }
+
+  .desktop-browser .calendar-artwork-tile {
+    width: 15px;
+    height: 21px;
+    border-radius: 3px;
+  }
+
+  .desktop-browser .calendar-artwork-tile:nth-child(n + 2),
+  .desktop-browser .calendar-artwork-overflow {
+    display: none;
+  }
+
+  .desktop-browser .calendar-agenda-day {
+    grid-template-columns: 42px minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .desktop-browser .calendar-date-day {
+    font-size: 20px;
+  }
+
+  .desktop-browser .calendar-date-weekday,
+  .desktop-browser .calendar-date-month {
+    font-size: 8.5px;
+  }
+
+  .desktop-browser .calendar-agenda-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 601px) and (max-width: 1023px) {
+  .desktop-browser .calendar-shell.home-screen-shell.desktop-navigation-enabled > .calendar-main {
+    padding: calc(var(--browser-safe-area-top) + 92px) clamp(28px, 4vw, 44px) 52px;
+  }
+}
+
+/* A top bar is the only placement that needs clearing above the page. With the
+   bar at the bottom, rail or side panel, the old 104px top gap was unnecessary,
+   and the phone bottom bar needed the same bottom clearance as Home. */
+html:not([data-nav-placement="top"]).desktop-browser
+  .calendar-shell.home-screen-shell.desktop-navigation-enabled
+  > .calendar-main {
+  padding-top: calc(var(--browser-safe-area-top) + 32px);
+}
+
+html[data-nav-placement="bottom"].desktop-browser
+  .calendar-shell.home-screen-shell.desktop-navigation-enabled
+  > .calendar-main {
+  padding-bottom: calc(var(--browser-safe-area-bottom) + 96px);
+}
+
+/* Navigation layers are cached while a route is suspended. Hiding only at
+   render time left Calendar behind in a screen that was rendered earlier. */
+html[data-calendar-hidden="true"] .desktop-navigation-item[data-desktop-route="calendar"],
+html[data-calendar-hidden="true"] .home-sidebar [data-action="gotoCalendar"],
+html[data-calendar-hidden="true"] .modern-sidebar-panel [data-action="gotoCalendar"],
+html[data-calendar-hidden="true"] .library-calendar-button {
+  display: none !important;
+}
+
+/* ---------------------------------------------------------------------------
+   Settings → Content & Discovery → Servers. The server rows and the Seerr
+   connection share the existing Servers tab instead of opening a new page.
+   --------------------------------------------------------------------------- */
+.desktop-browser .settings-shell .media-servers-page {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  width: 100%;
+  min-width: 0;
+}
+
+.desktop-browser .settings-shell .media-servers-section {
+  min-width: 0;
+}
+
+.desktop-browser .settings-shell .media-servers-section-label {
+  margin: 0 0 10px;
+  padding: 0 4px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.desktop-browser .settings-shell .media-servers-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--settings-list-edge, var(--border-color));
+  border-radius: var(--settings-list-radius, 18px);
+  background: var(--settings-list-surface, color-mix(in srgb, var(--bg-elevated) 55%, transparent));
+}
+
+.desktop-browser .settings-shell .media-servers-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 84px;
+  padding: 16px 18px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.desktop-browser .settings-shell .media-servers-row + .media-servers-row {
+  border-top: 1px solid color-mix(in srgb, var(--settings-list-edge, var(--border-color)) 80%, transparent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .desktop-browser .settings-shell .media-servers-row:hover {
+    background: color-mix(in srgb, var(--secondary-color) 6%, transparent);
+  }
+}
+
+.desktop-browser .settings-shell .media-servers-row:focus-visible {
+  outline: 2px solid var(--secondary-color);
+  outline-offset: -2px;
+}
+
+.desktop-browser .settings-shell .media-servers-icon,
+.desktop-browser .settings-shell .media-servers-logo-tile {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg-elevated) 78%, transparent);
+}
+
+.desktop-browser .settings-shell .media-servers-icon {
+  color: var(--text-secondary);
+}
+
+.desktop-browser .settings-shell .media-servers-icon .material-icons {
+  font-size: 24px;
+}
+
+.desktop-browser .settings-shell .media-servers-logo-tile img {
+  display: block;
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+}
+
+.desktop-browser .settings-shell .media-servers-row-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.desktop-browser .settings-shell .media-servers-row-title {
+  overflow: hidden;
+  color: var(--text-color);
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-browser .settings-shell .media-servers-row-subtitle {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.desktop-browser .settings-shell .media-servers-empty {
+  padding: 17px 18px;
+  color: var(--text-secondary);
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+/* The account sheets are native dialogs so they live in the top layer and
+   never become part of the settings page's focus grid. */
+.desktop-browser dialog.media-servers-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  max-width: none;
+  height: 100vh;
+  max-height: none;
+  margin: 0;
+  padding: 24px;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--text-color);
+}
+
+.desktop-browser dialog.media-servers-dialog-backdrop[open] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.desktop-browser dialog.media-servers-dialog-backdrop::backdrop {
+  background: rgba(0, 0, 0, 0.64);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+.desktop-browser .media-servers-sheet {
+  width: min(720px, 100%);
+  max-height: min(760px, calc(100vh - 48px));
+  overflow-y: auto;
+  padding: 18px 28px 28px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 28px;
+  background: var(--settings-surface, var(--bg-elevated));
+  color: var(--text-color);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+  box-sizing: border-box;
+  scrollbar-width: thin;
+}
+
+.desktop-browser .media-servers-sheet-handle {
+  width: 38px;
+  height: 4px;
+  margin: 0 auto 18px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.desktop-browser .media-servers-sheet-header {
+  margin: 0;
+}
+
+.desktop-browser .media-servers-sheet-title {
+  margin: 0;
+  color: var(--text-color);
+  font-size: 24px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.desktop-browser .media-servers-sheet-subtitle {
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.desktop-browser .media-servers-signin-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.desktop-browser .media-servers-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.desktop-browser .media-servers-field {
+  width: 100%;
+  min-height: 64px;
+  padding: 0 18px;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  outline: none;
+  background: color-mix(in srgb, var(--bg-color) 35%, transparent);
+  color: var(--text-color);
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.3;
+  box-sizing: border-box;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.desktop-browser .media-servers-field::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
+}
+
+.desktop-browser .media-servers-field:focus {
+  border-color: var(--secondary-color);
+  box-shadow: 0 0 0 1px var(--secondary-color);
+}
+
+.desktop-browser .media-servers-field:disabled {
+  opacity: 0.6;
+}
+
+.desktop-browser .media-servers-password-field {
+  position: relative;
+}
+
+.desktop-browser .media-servers-password-field .media-servers-field {
+  padding-right: 58px;
+}
+
+.desktop-browser .media-servers-password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.desktop-browser .media-servers-password-toggle:hover {
+  background: color-mix(in srgb, var(--text-color) 8%, transparent);
+  color: var(--text-color);
+}
+
+.desktop-browser .media-servers-password-toggle:focus-visible {
+  outline: 2px solid var(--secondary-color);
+  outline-offset: 2px;
+}
+
+.desktop-browser .media-servers-password-toggle:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.desktop-browser .media-servers-password-toggle .material-icons {
+  font-size: 22px;
+}
+
+.desktop-browser .media-servers-error {
+  margin: 0;
+  color: var(--error-color, #cf6679);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.desktop-browser .media-servers-error[hidden] {
+  display: none;
+}
+
+.desktop-browser .media-servers-connect {
+  width: 100%;
+  min-height: 56px;
+  margin-top: 2px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--secondary-color);
+  color: var(--on-secondary, #0b0b0b);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    opacity 140ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .desktop-browser .media-servers-connect:not(:disabled):hover {
+    filter: brightness(0.94);
+  }
+}
+
+.desktop-browser .media-servers-connect:focus-visible {
+  outline: 2px solid var(--secondary-color);
+  outline-offset: 3px;
+}
+
+.desktop-browser .media-servers-connect:disabled {
+  background: color-mix(in srgb, var(--bg-elevated) 78%, transparent);
+  color: var(--text-tertiary);
+  cursor: default;
+}
+
+.desktop-browser .media-servers-manage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.desktop-browser .media-servers-option,
+.desktop-browser .media-servers-library-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-height: 54px;
+  padding: 10px 16px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg-color) 28%, transparent);
+  color: var(--text-color);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desktop-browser .media-servers-option:hover,
+.desktop-browser .media-servers-library-row:hover {
+  background: color-mix(in srgb, var(--text-color) 6%, transparent);
+}
+
+.desktop-browser .media-servers-option:focus-visible,
+.desktop-browser .media-servers-library-row:focus-visible {
+  outline: 2px solid var(--secondary-color);
+  outline-offset: 1px;
+}
+
+.desktop-browser .media-servers-switch {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  width: 42px;
+  height: 24px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  box-sizing: border-box;
+  transition: background-color 140ms ease;
+}
+
+.desktop-browser .media-servers-switch-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 140ms ease;
+}
+
+.desktop-browser .media-servers-option[aria-checked="true"] .media-servers-switch,
+.desktop-browser .media-servers-library-row[aria-checked="true"] .media-servers-switch {
+  background: var(--secondary-color);
+}
+
+.desktop-browser .media-servers-option[aria-checked="true"] .media-servers-switch-thumb,
+.desktop-browser .media-servers-library-row[aria-checked="true"] .media-servers-switch-thumb {
+  background: var(--on-secondary, #111);
+  transform: translateX(18px);
+}
+
+.desktop-browser .media-servers-manage-libraries {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.desktop-browser .media-servers-manage-heading {
+  margin: 0;
+  padding: 0 4px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.desktop-browser .media-servers-library-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.desktop-browser .media-servers-library-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-browser .media-servers-manage-note {
+  margin: 0;
+  padding: 10px 4px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.desktop-browser .media-servers-manage-note.is-error {
+  color: var(--error-color, #cf6679);
+}
+
+.desktop-browser .media-servers-manage-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.desktop-browser .media-servers-done,
+.desktop-browser .media-servers-remove {
+  flex: 1 1 0;
+  min-height: 52px;
+  padding: 0 16px;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text-color);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.desktop-browser .media-servers-done:hover {
+  background: color-mix(in srgb, var(--text-color) 6%, transparent);
+}
+
+.desktop-browser .media-servers-remove {
+  border-color: color-mix(in srgb, var(--error-color) 34%, var(--border-color));
+  color: var(--error-color, #cf6679);
+}
+
+.desktop-browser .media-servers-remove:hover {
+  background: color-mix(in srgb, var(--error-color) 10%, transparent);
+}
+
+.desktop-browser .media-servers-done:focus-visible,
+.desktop-browser .media-servers-remove:focus-visible {
+  outline: 2px solid var(--secondary-color);
+  outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+  .desktop-browser .settings-shell .media-servers-page {
+    gap: 22px;
+  }
+
+  .desktop-browser .settings-shell .media-servers-section-label {
+    margin-bottom: 8px;
+  }
+
+  .desktop-browser .settings-shell .media-servers-row {
+    min-height: 76px;
+    gap: 12px;
+    padding: 13px 14px;
+  }
+
+  .desktop-browser .settings-shell .media-servers-icon,
+  .desktop-browser .settings-shell .media-servers-logo-tile {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+  }
+
+  .desktop-browser .settings-shell .media-servers-logo-tile img {
+    width: 30px;
+    height: 30px;
+  }
+
+  .desktop-browser .settings-shell .media-servers-row-title {
+    font-size: 16px;
+  }
+
+  .desktop-browser .settings-shell .media-servers-row-subtitle {
+    font-size: 12.5px;
+  }
+
+  .desktop-browser dialog.media-servers-dialog-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .desktop-browser dialog.media-servers-dialog-backdrop[open] {
+    align-items: flex-end;
+  }
+
+  .desktop-browser .media-servers-sheet {
+    width: 100%;
+    max-height: calc(100dvh - 28px);
+    padding: 14px 18px calc(24px + env(safe-area-inset-bottom));
+    border-radius: 26px 26px 0 0;
+  }
+
+  .desktop-browser .media-servers-sheet-handle {
+    margin-bottom: 16px;
+  }
+
+  .desktop-browser .media-servers-field {
+    min-height: 58px;
+    padding: 0 16px;
+    font-size: 16px;
+  }
+
+  .desktop-browser .media-servers-sheet-title {
+    font-size: 22px;
+  }
+}
+
+.desktop-browser .settings-shell .media-servers-logo-tile.is-seerr {
+  background: #1f1f24;
+}
+
+.desktop-browser .media-servers-requests-button {
+  flex: 0 0 auto;
+  width: 100%;
+}
+
+.desktop-browser .media-servers-methods {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--bg-color) 35%, transparent);
+}
+
+.desktop-browser .media-servers-method-option {
+  flex: 1 1 0;
+  min-height: 42px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .desktop-browser .media-servers-method-option:hover {
+    background: color-mix(in srgb, var(--secondary-color) 9%, transparent);
+    color: var(--text-color);
+  }
+}
+
+.desktop-browser .media-servers-method-option[aria-pressed="true"] {
+  background: var(--secondary-color);
+  color: var(--on-secondary, #0b0b0b);
+}
+
+.desktop-browser .media-servers-method-option:focus-visible {
+  outline: 2px solid var(--secondary-color);
+  outline-offset: 2px;
+}
+
+.desktop-browser .media-servers-method-option:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.desktop-browser .media-servers-request-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0 4px;
+  list-style: none;
+}
+
+.desktop-browser .media-servers-request-list:empty {
+  display: none;
+}
+
+.desktop-browser .media-servers-request-list li {
+  padding: 10px 0;
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--settings-list-edge, var(--border-color)) 80%, transparent);
+  color: var(--text-color);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.desktop-browser .media-servers-request-list li:last-child {
+  border-bottom: 0;
+}
+
+.desktop-browser .media-servers-manage-note:empty {
+  display: none;
 }

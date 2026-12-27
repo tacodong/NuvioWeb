@@ -9,7 +9,7 @@ import {
   Output,
   StreamTarget
 } from "mediabunny";
-import { MAX_COMPRESSED_BYTES } from "./bufferBudget.mjs";
+import { MAX_MEDIA_FRAGMENT_BYTES } from "./bufferBudget.mjs";
 import { boxes, IO_BYTES, MAX_INIT_BYTES } from "./mediaFragments.mjs";
 import { readVideoFragmentTiming, readVideoTrackTiming } from "./fragmentTiming.mjs";
 import {
@@ -33,6 +33,33 @@ const webmVideoParameters = {
 const audioCodecParameters = { aac: "mp4a.40.2", opus: "opus", flac: "flac", mp3: "mp3" };
 // The pinned MP4 muxer writes HEVC sample entries with the hvc1 tag.
 const mp4VideoParameter = (codec) => codec?.replace(/^hev1(?=\.)/, "hvc1");
+const audioEncoderRetryBlockedMessages = new Set([
+  "client-transcode-audio-decode-unsupported",
+  "client-transcode-video-copy-unsupported",
+  "client-transcode-audio-output-unavailable",
+  "client-transcode-codec-unsupported",
+  "output-codecs-unsupported",
+  "output-write-exceeds-buffer-budget",
+  "transcode-init-too-large",
+  "cancelled",
+  "source-changed"
+]);
+let softwareAacEncoderRegistered = false;
+let softwareAacEncoderRegistration = null;
+
+async function registerSoftwareAacEncoder() {
+  if (softwareAacEncoderRegistered) return;
+  softwareAacEncoderRegistration ??= import("@mediabunny/aac-encoder")
+    .then(({ registerAacEncoder }) => {
+      registerAacEncoder();
+      softwareAacEncoderRegistered = true;
+    })
+    .catch((error) => {
+      softwareAacEncoderRegistration = null;
+      throw error;
+    });
+  await softwareAacEncoderRegistration;
+}
 
 export async function chooseClientAudioEncoding(
   track,
@@ -67,8 +94,7 @@ export async function chooseClientAudioEncoding(
         continue;
       if (await canEncode(codec, options)) return { codec, ...options };
       if (codec === "aac" && numberOfChannels <= 8) {
-        const { registerAacEncoder } = await import("@mediabunny/aac-encoder");
-        registerAacEncoder();
+        await registerSoftwareAacEncoder();
         if (await canEncode(codec, options)) return { codec, ...options };
       }
     }
@@ -145,6 +171,38 @@ export async function chooseClientVideoEncoding(
   return null;
 }
 
+// A native WebCodecs encoder can advertise AAC support and still fail while
+// converting. Retry once from the start with the bundled software encoder
+// before giving up. Once media has reached the caller, MSE owns the stream and
+// restarting it here would duplicate the output.
+export async function retryAudioTranscodeWithSoftwareEncoder({
+  audioOnly,
+  audioEncoding,
+  startedOutput,
+  aborted,
+  softwareEncoderRegistered,
+  error,
+  attempt,
+  registerSoftwareEncoder
+}) {
+  if (
+    !audioOnly ||
+    startedOutput ||
+    aborted ||
+    softwareEncoderRegistered ||
+    audioEncoding?.codec !== "aac" ||
+    error?.name === "AbortError" ||
+    audioEncoderRetryBlockedMessages.has(error?.message)
+  )
+    throw error;
+  try {
+    await registerSoftwareEncoder();
+  } catch {
+    throw error;
+  }
+  return attempt();
+}
+
 // Conversion trims each seek to zero. MSE applies the matching timestamp offset
 // so progress, subtitles and seek retain the source's absolute timeline.
 export async function transcodeInput(options) {
@@ -153,8 +211,34 @@ export async function transcodeInput(options) {
     startedOutput = true;
     return options.metadata(info);
   };
+  const transcode = async (outputContainer) => {
+    let audioEncoding = null;
+    const attempt = () =>
+      transcodeToContainer({
+        ...options,
+        metadata,
+        outputContainer,
+        onAudioEncoding: (encoding) => {
+          audioEncoding = encoding;
+        }
+      });
+    try {
+      return await attempt();
+    } catch (error) {
+      return retryAudioTranscodeWithSoftwareEncoder({
+        audioOnly: options.audioOnly === true,
+        audioEncoding,
+        startedOutput,
+        aborted: Boolean(options.signal?.aborted),
+        softwareEncoderRegistered: softwareAacEncoderRegistered,
+        error,
+        attempt,
+        registerSoftwareEncoder: registerSoftwareAacEncoder
+      });
+    }
+  };
   try {
-    return await transcodeToContainer({ ...options, metadata, outputContainer: "fmp4" });
+    return await transcode("fmp4");
   } catch (error) {
     if (
       startedOutput ||
@@ -169,7 +253,7 @@ export async function transcodeInput(options) {
     )
       throw error;
     try {
-      return await transcodeToContainer({ ...options, metadata, outputContainer: "webm" });
+      return await transcode("webm");
     } catch (fallbackError) {
       if (
         !startedOutput &&
@@ -194,7 +278,9 @@ async function transcodeToContainer({
   supportsOutput = async () => true,
   beforeEncode = async () => {},
   audioOnly = false,
-  outputContainer
+  onAudioEncoding = () => {},
+  outputContainer,
+  allowDurationScan = false
 }) {
   stats.pipelinePhase = "transcode-track-discovery";
   const video = await input.getPrimaryVideoTrack();
@@ -208,8 +294,12 @@ async function transcodeToContainer({
   if (audioTracks.length > 32) throw Error("audio-track-limit");
   if (!video || (audioTracks.length && !audio) || (audioOnly && !audio))
     throw Error("transcode-track-unavailable");
-  const duration = await input.getDurationFromMetadata();
-  if (!Number.isFinite(duration) || duration <= start) throw Error("duration-unavailable");
+  stats.startSeconds = start;
+  let duration = await input.getDurationFromMetadata();
+  if (!Number.isFinite(duration) && allowDurationScan) duration = await input.computeDuration();
+  if (Number.isFinite(duration)) stats.sourceDurationS = duration;
+  if (!Number.isFinite(duration)) throw Error("duration-unavailable");
+  if (duration <= start) throw Error("seek-outside-duration");
 
   if (!audioOnly) {
     stats.videoDecoder = "native";
@@ -353,6 +443,7 @@ async function transcodeToContainer({
     );
   };
   await requireAudioOutput();
+  onAudioEncoding(audioEncoding);
   let trimStart = start;
   if (!audioOnly && audioCopy) {
     const packets = new EncodedPacketSink(audio);
@@ -453,7 +544,7 @@ async function transcodeToContainer({
         new WritableStream({
           async write(chunk) {
             if (signal.aborted) throw Error("cancelled");
-            if (chunk.position !== position || chunk.data.length > MAX_COMPRESSED_BYTES)
+            if (chunk.position !== position || chunk.data.length > MAX_MEDIA_FRAGMENT_BYTES)
               throw Error("output-write-exceeds-buffer-budget");
             position += chunk.data.length;
             stats.muxedBytes = position;
@@ -469,6 +560,7 @@ async function transcodeToContainer({
               }
               const mime = (await output.getMimeType()).replace(/\bhev1(?=\.)/g, "hvc1");
               if (!(await supportsOutput({ mime }))) throw Error("output-codecs-unsupported");
+              stats.audioSoftwareRegistered = softwareAacEncoderRegistered;
               await metadata({
                 audioIndex,
                 audioTracks: tracks,
@@ -534,6 +626,7 @@ async function transcodeToContainer({
     if (!audioOnly) trimStart = start;
     audioEncoding = await prepareAudioEncoding(videoParameter);
     await requireAudioOutput();
+    onAudioEncoding(audioEncoding);
     conversion = await initialize();
   }
   const discarded = conversion.discardedTracks.find(

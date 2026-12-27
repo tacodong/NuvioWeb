@@ -16,6 +16,7 @@ import { isWatchProgressFromOtherSource } from "../../../data/repository/watchPr
 import { watchProgressCardKey } from "../../../domain/model/watchProgress.js";
 import { Router } from "../../navigation/router.js";
 import { ensureSpatialFocusVisible, ScreenUtils } from "../../navigation/screen.js";
+import { QuickSetupDialog } from "../onboarding/quickSetupDialog.js";
 import { addonRepository } from "../../../data/repository/addonRepository.js";
 import { catalogRepository } from "../../../data/repository/catalogRepository.js";
 import { CloudLibraryPlaybackProgressStore } from "../../../data/local/cloudLibraryPlaybackStore.js";
@@ -72,6 +73,10 @@ import {
   renderTitleWatchedBadge
 } from "../../components/watchedTitleBadge.js";
 import {
+  mediaServerCollectionRoute,
+  mediaServerCollectionRouteFromNode
+} from "../../components/mediaServerCollectionRoute.js";
+import {
   buildModernRowKey,
   MODERN_HOME_CONSTANTS,
   renderModernHeroMetaLine,
@@ -115,7 +120,7 @@ import {
   renderDesktopNavigation
 } from "../../components/desktopNavigation.js";
 import { NuvioDialog } from "../../components/nuvioDialog.js";
-import { renderLoadingIndicator } from "../../components/loadingIndicator.js";
+import { renderLoadingBar } from "../../components/loadingIndicator.js";
 import { createDesktopMediaHoverPreview } from "../../components/desktopMediaHoverPreview.js";
 import { bindBrowserCardTouchIntent } from "../../components/browserCardTouchIntent.js";
 import { bindMediaContextMenu } from "../../components/mediaContextActions.js";
@@ -228,7 +233,13 @@ export { escapeAttribute, escapeHtml, formatCatalogRowTitle } from "./homeUtils.
 const MODERN_SIDEBAR_PILL_AUTO_COLLAPSE_MS = 4000;
 const CW_RELEASE_ALERT_MAX_AGE_MS = 60 * 24 * 60 * 60 * 1000;
 const BROWSER_HOME_DRILL_DOWN_ROUTES = new Set(["detail", "folderDetail", "stream", "player"]);
-const BROWSER_HOME_GLOBAL_ROUTES = new Set(["search", "library", "settings", "profileSelection"]);
+const BROWSER_HOME_GLOBAL_ROUTES = new Set([
+  "search",
+  "library",
+  "calendar",
+  "settings",
+  "profileSelection"
+]);
 
 // Every card image, painted or not. The index has to keep a painted poster in
 // it -- built from [data-src] alone, an image left the index the moment it
@@ -470,7 +481,7 @@ function uniqueById(items = []) {
 function renderHomeLoadingState() {
   return `
     <div class="home-loading-state" aria-label="Loading">
-      ${renderLoadingIndicator({ className: "home-loading-spinner" })}
+      ${renderLoadingBar()}
     </div>
   `;
 }
@@ -2495,7 +2506,9 @@ function renderLegacyCatalogRowsMarkup(rows = [], options = {}) {
       : formatCatalogRowTitle(rowData.catalogName, rowData.type, showCatalogTypeSuffix);
     const rowSubtitle =
       layoutMode === "classic" && showCatalogAddonName && rowData.addonName
-        ? `from ${rowData.addonName}`
+        ? I18n.t("catalog_from_addon", [rowData.addonName], {
+            fallback: `from ${rowData.addonName}`
+          })
         : "";
     const maxItems = Math.max(1, Number(rowItemLimit || HOME_MAX_ITEMS_PER_ROW_DEFAULT));
     const hasSeeAll = !isCollectionRow && !isLoading && items.length > maxItems;
@@ -5995,22 +6008,25 @@ export const HomeScreen = {
           this.rememberReturnFocusForNode(target);
         }
       }
+      const serverCollection = mediaServerCollectionRoute(item);
       this.posterHoldMenu = null;
       this.holdMenuScrollState = null;
       this.unlockHomeHoldFocus();
       this.destroyHomeHoldDialog({
         afterExit: () =>
-          Router.navigate("detail", {
-            itemId: item.id,
-            itemType: item.type || "movie",
-            fallbackTitle: item.name || item.id || "Untitled",
-            fallbackPoster: item.poster || "",
-            fallbackBackground: item.background || item.backdrop || "",
-            addonBaseUrl: item.addonBaseUrl || "",
-            addonId: item.addonId || "",
-            addonName: item.addonName || "",
-            catalogType: item.catalogType || item.type || "movie"
-          })
+          serverCollection
+            ? Router.navigate("folderDetail", serverCollection)
+            : Router.navigate("detail", {
+                itemId: item.id,
+                itemType: item.type || "movie",
+                fallbackTitle: item.name || item.id || "Untitled",
+                fallbackPoster: item.poster || "",
+                fallbackBackground: item.background || item.backdrop || "",
+                addonBaseUrl: item.addonBaseUrl || "",
+                addonId: item.addonId || "",
+                addonName: item.addonName || "",
+                catalogType: item.catalogType || item.type || "movie"
+              })
       });
       return true;
     }
@@ -9313,6 +9329,7 @@ export const HomeScreen = {
       }).catch((error) => {
         console.warn("Home background refresh failed", error);
       });
+      this.scheduleQuickSetupCheck(activeProfileId);
       logHomePerf("mount", {
         ms: Number((homePerfNow() - mountStart).toFixed(2)),
         route: "home",
@@ -9386,6 +9403,7 @@ export const HomeScreen = {
         .catch((error) => {
           console.warn("Home initial background load failed", error);
         });
+      void this.initialLoadPromise.then(() => this.scheduleQuickSetupCheck(activeProfileId));
       logHomePerf("mount", {
         ms: Number((homePerfNow() - mountStart).toFixed(2)),
         route: "home",
@@ -9396,12 +9414,27 @@ export const HomeScreen = {
       return;
     }
     await this.loadData({ background: false });
+    this.scheduleQuickSetupCheck(activeProfileId);
     logHomePerf("mount", {
       ms: Number((homePerfNow() - mountStart).toFixed(2)),
       route: "home",
       background: false,
       layoutMode: String(this.layoutMode || "")
     });
+  },
+
+  // Wait until Home's first load and the profile-activation overlay have
+  // settled, then offer the one-time browser tour. The version check inside
+  // QuickSetupDialog keeps this from reopening for profiles already seen.
+  scheduleQuickSetupCheck(profileId) {
+    if (!Platform.isBrowser() || !profileId) return;
+    clearTimeout(this.quickSetupCheckTimer);
+    this.quickSetupCheckTimer = setTimeout(() => {
+      this.quickSetupCheckTimer = null;
+      if (Router.getCurrent() !== "home") return;
+      if (String(ProfileManager.getActiveProfileId() || "") !== String(profileId)) return;
+      QuickSetupDialog.openIfNeeded({ profileId });
+    }, 260);
   },
 
   bindCollectionStoreSubscription() {
@@ -10709,6 +10742,13 @@ export const HomeScreen = {
     });
   },
 
+  releaseStartupSplashIfReady() {
+    const bootGuard = globalThis.NuvioBootGuard;
+    if (!this.isInitialHomeLoading && bootGuard?.isSplashVisible?.() && !bootGuard.isActive?.()) {
+      bootGuard.ready();
+    }
+  },
+
   render() {
     const container = this.container;
     if (
@@ -10725,7 +10765,9 @@ export const HomeScreen = {
     this.teardownContinueWatchingProgressiveRendering();
     this.invalidateNavigationModel();
     if (Platform.isBrowser() && this.browserOfflineHome) {
+      this.isInitialHomeLoading = false;
       this.renderBrowserOfflineHome();
+      this.releaseStartupSplashIfReady();
       return;
     }
     const backFocusState = this.isRestoringFocusFromBack
@@ -11065,6 +11107,9 @@ export const HomeScreen = {
     // been sized yet, which silently lands it back at 0. Still synchronous, so
     // the carried position is in place for the first paint.
     restoreTrackScroll(this.container, reusableRenderState);
+    // The boot splash is held until this commit has drawn Home's cards, so the
+    // first Home the splash uncovers is the one the user can use.
+    this.releaseStartupSplashIfReady();
 
     if (useDesktopNavigation) {
       bindDesktopNavigationEvents(this.container);
@@ -12551,6 +12596,12 @@ export const HomeScreen = {
       this.openCollectionFolderFromNode(node);
       return;
     }
+    const serverCollection = mediaServerCollectionRouteFromNode(node);
+    if (serverCollection) {
+      this.rememberReturnFocusForNode(node);
+      Router.navigate("folderDetail", serverCollection);
+      return;
+    }
     const itemId = node.dataset.itemId;
     if (!itemId) {
       return;
@@ -12623,6 +12674,16 @@ export const HomeScreen = {
   // once and handed to CSS rather than restated in each of them.
   syncBrowserHeroGeometry() {
     if (!Platform.isBrowser()) return;
+    // The hero's full-bleed geometry is measured against the Home scroll
+    // container. Publish how much that container spends on its scrollbar so
+    // the Sidebar-aware hero inset can still meet the rail exactly.
+    if (this.container?.style) {
+      const scrollbarWidth = Math.max(
+        0,
+        Number(this.container.offsetWidth || 0) - Number(this.container.clientWidth || 0)
+      );
+      this.container.style.setProperty("--browser-home-scrollbar-width", `${scrollbarWidth}px`);
+    }
     const hero = this.container?.querySelector(".home-modern-hero-card");
     const next = this.container?.querySelector(
       ".home-continue-card:not(.home-continue-card-loading), .home-content-card"
@@ -13503,6 +13564,8 @@ export const HomeScreen = {
   },
 
   cleanup() {
+    clearTimeout(this.quickSetupCheckTimer);
+    this.quickSetupCheckTimer = null;
     this.cloudPlaybackRequest = null;
     if (this.browserOfflineHomeEventsBound) {
       window.removeEventListener("offline", this.browserOfflineHomeOfflineHandler);

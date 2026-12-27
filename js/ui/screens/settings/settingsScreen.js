@@ -1,6 +1,7 @@
 import { renderAutoplaySources, bindAutoplaySources } from "./autoplaySourcesDialog.js";
+import { renderDownloadSources, bindDownloadSources } from "./downloadSourcesDialog.js";
 import { listAutoplayStreamAddons } from "./autoplayAddonSelection.js";
-import { bindMediaConnections, renderMediaConnections } from "./mediaConnectionsPanel.js";
+import { getDownloadAutoSourcePolicy } from "../../../core/offline/downloadSourcePolicy.js";
 import { MediaConnectionsStore } from "../../../core/media/mediaConnections.js";
 import { WatchProgressStore } from "../../../data/local/watchProgressStore.js";
 import { normalizeAccentColor, accentTextColor } from "../../../core/theme/accentColor.js";
@@ -84,8 +85,9 @@ import {
   describeHeroArtworkCache
 } from "../../../data/local/heroArtworkCache.js";
 import {
-  normalizeBrowserNavigationStyle,
+  resolveBrowserNavigationStyle,
   normalizeBrowserNavigationRailCorner,
+  normalizeBrowserNavigationSidebarSide,
   normalizeCatalogCardOrientation,
   LayoutPreferences
 } from "../../../data/local/layoutPreferences.js";
@@ -142,6 +144,7 @@ import {
   renderAutomationReturnGuide
 } from "../../components/browserAutomationReturn.js";
 import { selectReturnMethodsOffered } from "../onboarding/quickSetupSteps.js";
+import { QuickSetupDialog } from "../onboarding/quickSetupDialog.js";
 import { bindBrowserHorizontalTabScroll } from "../../components/browserHorizontalTabScroll.js";
 import { bindHorizontalRailDragScroll } from "../../components/horizontalRailDragScroll.js";
 import {
@@ -173,6 +176,7 @@ import {
   TraktSettingsStore,
   WatchProgressSource
 } from "../../../data/local/traktSettingsStore.js";
+import { TrackingRatings } from "../../../core/tracking/trackingRatings.js";
 import {
   activateLegacySidebarAction,
   bindRootSidebarEvents,
@@ -193,6 +197,7 @@ import {
   renderNavigationRevealButton
 } from "../../components/desktopNavigation.js";
 import { createDesktopAddonManager } from "../../components/desktopAddonManager.js";
+import { createDesktopMediaServersManager } from "../../components/desktopMediaServersManager.js";
 import { createDesktopPluginManager } from "../../components/desktopPluginManager.js";
 import { createDesktopHomeCatalogManager } from "../../components/desktopHomeCatalogManager.js";
 import { createDesktopCollectionManager } from "../../components/desktopCollectionManager.js";
@@ -568,6 +573,32 @@ const STREAM_AUTOPLAY_STRATEGY_OPTIONS = [
   { id: "FIRST_READY", labelKey: "autoplay_strategy_first_ready", label: "First available" }
 ];
 
+function collectSourcePriorityChoices() {
+  const addons = addonRepository.getConfiguredAddons();
+  const repositories = PluginManager.repositories;
+  const pluginNames = repositories
+    .listRepositories()
+    .filter((repo) => repo.enabled !== false)
+    .flatMap((repo) => {
+      const names = repositories
+        .listScrapers(repo.id)
+        .filter((scraper) => scraper.enabled !== false);
+      return repositories.groupStreamsByRepository && names.length ? [repo] : names;
+    });
+  const plugins = [...PluginManager.listPluginSources(), ...pluginNames]
+    .filter((source) => source?.enabled !== false)
+    .map((source) => String(source?.name || "").trim())
+    .filter(Boolean);
+  return {
+    addons: listAutoplayStreamAddons(addons),
+    plugins,
+    servers: MediaConnectionsStore.get().servers.map((server) => ({
+      id: server.id,
+      label: server.name
+    }))
+  };
+}
+
 const STREAM_AUTOPLAY_TIMEOUT_OPTIONS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30]
   .map((seconds) => ({
     id: seconds,
@@ -834,6 +865,11 @@ const BROWSER_NAV_STYLE_OPTIONS = [
     id: "rail",
     labelKey: "settings_nav_style_rail",
     label: "Side rail"
+  },
+  {
+    id: "sidepanel",
+    labelKey: "settings_nav_style_sidebar",
+    label: "Sidebar"
   }
 ];
 
@@ -853,6 +889,19 @@ const BROWSER_NAV_RAIL_CORNER_OPTIONS = [
     id: "bottom-left",
     labelKey: "settings_nav_rail_corner_bottom_left",
     label: "Bottom left"
+  }
+];
+
+const BROWSER_NAV_SIDEPANEL_SIDE_OPTIONS = [
+  {
+    id: "left",
+    labelKey: "settings_nav_sidepanel_side_left",
+    label: "Left"
+  },
+  {
+    id: "right",
+    labelKey: "settings_nav_sidepanel_side_right",
+    label: "Right"
   }
 ];
 
@@ -888,6 +937,24 @@ function renderNavPlacementPreviewMarkup(placementId, railCorner = "top-right") 
         ${page}
         <span class="settings-nav-preview-fab"></span>
         <span class="settings-nav-preview-rail">${items(4)}</span>
+      </span>
+    `;
+  }
+  if (normalized === "sidepanel") {
+    // The persistent sidebar docks left or right; there is no opener button to
+    // draw on these cards.
+    const orientation = String(railCorner || "").toLowerCase();
+    const side = orientation === "left" || orientation === "bottom-left" ? "is-left" : "is-right";
+    return `
+      <span class="settings-nav-preview-stage is-sidepanel ${side}">
+        ${page}
+        <span class="settings-nav-preview-sidepanel">
+          ${items(4)}
+          <span class="settings-nav-preview-profile">
+            <span class="settings-nav-preview-avatar"></span>
+            <span class="settings-nav-preview-name"></span>
+          </span>
+        </span>
       </span>
     `;
   }
@@ -991,7 +1058,7 @@ const SECTION_META = [
   {
     id: "watchParty",
     labelKey: "party_title",
-    subtitleKey: "party_join_description"
+    subtitleKey: "party_settings_description"
   },
   {
     id: "playback",
@@ -1366,6 +1433,29 @@ function labelForTraktWatchProgressSource(source) {
     ),
     t("trakt_watch_progress_source_trakt", {}, "Trakt")
   );
+}
+
+function ratingSourceLabel(source) {
+  if (source === "trakt") return t("trakt_name", {}, "Trakt");
+  if (source === "simkl") return t("simkl_name", {}, "Simkl");
+  if (source === "mdblist") return t("mdblist_name", {}, "MDBList");
+  return t("trakt_setting_off", {}, "Off");
+}
+
+function ratingSourceDescription(source) {
+  if (source === "trakt")
+    return t("tracking_ratings_trakt_description", {}, "Rate movies, shows and episodes.");
+  if (source === "simkl") {
+    return t(
+      "tracking_ratings_simkl_description",
+      {},
+      "Rate movies and shows. Rating a title that is not in your Simkl lists adds it to them."
+    );
+  }
+  if (source === "mdblist") {
+    return t("tracking_ratings_mdblist_description", {}, "Rate movies, shows and episodes.");
+  }
+  return t("tracking_ratings_off_description", {}, "Hide the rating controls.");
 }
 
 function labelForTraktLibrarySource(mode) {
@@ -2698,8 +2788,7 @@ export const SettingsScreen = {
     this.desktopTrackingExpanded = this.desktopTrackingExpanded || {
       trakt: false,
       simkl: false,
-      mdblist: false,
-      behavior: false
+      mdblist: false
     };
     this.desktopTraktStatusMessage = this.desktopTraktStatusMessage || null;
     this.desktopTraktErrorMessage = this.desktopTraktErrorMessage || null;
@@ -2714,6 +2803,12 @@ export const SettingsScreen = {
           this.activeSection === "contentDiscovery" &&
           Boolean(this.desktopAddonExpanded) &&
           Boolean(this.container)
+      });
+    this.desktopMediaServersManager =
+      this.desktopMediaServersManager ||
+      createDesktopMediaServersManager({
+        requestRender: () => this.render({ refreshModel: false }),
+        t
       });
     this.desktopPluginManager =
       this.desktopPluginManager ||
@@ -3806,16 +3901,22 @@ export const SettingsScreen = {
               "Scan the QR code or open the address on another device, then enter the code."
             )
           )}</p>
-          <canvas class="settings-debrid-auth-qr" data-debrid-auth-qr aria-label="${escapeHtml(
-            t("cd_qr_code", {}, `${providerName} QR code`)
-          )}"></canvas>
-          <div class="settings-debrid-auth-code">${escapeHtml(state.session.userCode)}</div>
-          <div class="settings-debrid-auth-url">${escapeHtml(verificationUrl)}</div>
-          <div class="settings-debrid-auth-actions">
-            <button type="button" class="settings-debrid-auth-action" data-debrid-auth-action="copy" aria-label="Copy device code">${escapeHtml(copyLabel)}</button>
-            <button type="button" class="settings-debrid-auth-action" data-debrid-auth-action="open" aria-label="Open verification link">${escapeHtml(
-              t("debrid_device_auth_open_link", {}, "Open Link")
-            )}</button>
+          <div class="settings-debrid-auth-grid">
+            <div class="settings-debrid-auth-qr-frame">
+              <canvas class="settings-debrid-auth-qr" data-debrid-auth-qr aria-label="${escapeHtml(
+                t("cd_qr_code", {}, `${providerName} QR code`)
+              )}"></canvas>
+            </div>
+            <div class="settings-debrid-auth-details">
+              <div class="settings-debrid-auth-code">${escapeHtml(state.session.userCode)}</div>
+              <div class="settings-debrid-auth-url">${escapeHtml(verificationUrl)}</div>
+              <div class="settings-debrid-auth-actions">
+                <button type="button" class="settings-debrid-auth-action" data-debrid-auth-action="copy" aria-label="Copy device code">${escapeHtml(copyLabel)}</button>
+                <button type="button" class="settings-debrid-auth-action" data-debrid-auth-action="open" aria-label="Open verification link">${escapeHtml(
+                  t("debrid_device_auth_open_link", {}, "Open Link")
+                )}</button>
+              </div>
+            </div>
           </div>
           <div class="settings-debrid-auth-status">${renderLoadingIndicator({ size: "small" })}<span>${escapeHtml(
             t("debrid_device_auth_waiting", {}, "Waiting for authorization…")
@@ -3844,8 +3945,8 @@ export const SettingsScreen = {
     const canRetry = ["failed", "expired", "missingConfiguration"].includes(state.status);
     const options = isConnected
       ? [
-          { id: "disconnect", label: t("debrid_disconnect", {}, "Disconnect") },
-          { id: "cancel", label: t("common.cancel", {}, "Cancel") }
+          { id: "cancel", label: t("common.cancel", {}, "Cancel") },
+          { id: "disconnect", label: t("debrid_disconnect", {}, "Disconnect") }
         ]
       : [
           ...(canRetry ? [{ id: "retry", label: t("common.retry", {}, "Retry") }] : []),
@@ -3867,7 +3968,9 @@ export const SettingsScreen = {
       options,
       optionColumns: options.length,
       returnFocusKey: `integration:debrid:key:${state.provider.id}`,
-      dialogClassName: "settings-debrid-auth-dialog",
+      dialogClassName: isConnected
+        ? "settings-debrid-auth-dialog is-connected"
+        : "settings-debrid-auth-dialog",
       onRender: (dialogSlot) => {
         const canvas = dialogSlot.querySelector?.("[data-debrid-auth-qr]");
         const content =
@@ -4327,6 +4430,23 @@ export const SettingsScreen = {
         fastHorizontalNavigationEnabled: !isFastHorizontalNavigationEnabled()
       });
     });
+    this.actionMap.set("advanced:startupSplash", () => {
+      ProfileManager.setStartupSplashEnabled(!ProfileManager.isStartupSplashEnabled());
+    });
+    this.actionMap.set("advanced:openQuickSetup", () => QuickSetupDialog.open());
+    const quickSetupGroup = `
+      <div class="settings-group-heading"><div class="settings-group-title">${escapeHtml(t("advanced_quick_setup_group", {}, "Quick Setup"))}</div></div>
+      <div class="settings-group-card"><div class="settings-stack">
+        ${this.renderActionRow({
+          focusKey: "advanced:openQuickSetup",
+          title: t("advanced_open_quick_setup", {}, "Open Quick Setup"),
+          subtitle: t(
+            "advanced_open_quick_setup_subtitle",
+            {},
+            "Review playback, subtitles, labels, and offline sync."
+          )
+        })}
+      </div></div>`;
     const isEssential = model.experience?.mode === "ESSENTIAL";
     this.actionMap.set("advanced:switchExperience", () => {
       const targetMode = isEssential ? "ADVANCED" : "ESSENTIAL";
@@ -4387,7 +4507,8 @@ export const SettingsScreen = {
             ),
             value: t("experience_mode_essential", {}, "Essential")
           })}
-        </div></div>`;
+        </div></div>
+        ${quickSetupGroup}`;
     }
 
     return `
@@ -4405,6 +4526,7 @@ export const SettingsScreen = {
           value: t("experience_mode_advanced", {}, "Advanced")
         })}
       </div></div>
+      ${quickSetupGroup}
       ${
         isDesktopBrowser
           ? ""
@@ -4427,6 +4549,23 @@ export const SettingsScreen = {
         </div>
       </div>`
       }
+      <div class="settings-group-heading">
+        <div class="settings-group-title">${escapeHtml(t("advanced_section_startup", {}, "Startup"))}</div>
+      </div>
+      <div class="settings-group-card">
+        <div class="settings-stack">
+          ${this.renderToggleRow({
+            focusKey: "advanced:startupSplash",
+            title: t("appearance_startup_splash", {}, "Startup Splash"),
+            subtitle: t(
+              "appearance_startup_splash_subtitle",
+              {},
+              "Show the Nuvio launch animation while the app starts"
+            ),
+            checked: ProfileManager.isStartupSplashEnabled()
+          })}
+        </div>
+      </div>
       <div class="settings-group-heading">
         <div class="settings-group-title">${escapeHtml(t("advanced_section_cache", {}, "Cache"))}</div>
       </div>
@@ -4534,7 +4673,7 @@ export const SettingsScreen = {
         : "");
     return (
       this.renderSectionHeader(SECTION_META.find((item) => item.id === "appearance")) +
-      `<div class="settings-appearance-content"><section class="settings-design-card settings-appearance-colors"><h2>${escapeHtml(t("appearance_color_theme"))}</h2><p class="settings-design-hint">${escapeHtml(t("appearance_color_theme_subtitle"))}</p><div class="settings-appearance-swatches">${[...THEME_OPTIONS, { id: "CUSTOM", label: t("settings_custom_color"), color: custom, onColor: accentTextColor(custom) }].map((theme) => this.renderThemeCard(theme, String(model.theme.themeName).toUpperCase() === theme.id, `appearance:theme:${theme.id}`)).join("")}</div><div class="settings-custom-color-row"><label><span>${escapeHtml(t("settings_custom_color_picker"))}</span><input type="color" value="${custom}" data-appearance-color data-focus-key="appearance:customColor" data-zone="content" class="settings-content-focusable focusable" aria-label="${escapeHtml(t("settings_custom_color_picker"))}"></label><button type="button" class="settings-custom-hex settings-content-focusable focusable" data-zone="content" ${this.registerAction("appearance:customHex", this.actionMap.get("appearance:customHex"))} aria-label="${escapeHtml(t("settings_custom_color_hex"))}">${custom.toUpperCase()}</button></div><p class="settings-design-hint">${escapeHtml(t("settings_custom_color_hint"))}</p></section><div class="settings-appearance-details"><section class="settings-design-card"><h2>${escapeHtml(t("settings_appearance_surfaces"))}</h2><div class="settings-stack">${surfaces}</div></section><section class="settings-design-card"><h2>${escapeHtml(t("appearance_font_and_language"))}</h2><div class="settings-stack">${this.renderActionRow({ focusKey: "appearance:font", title: t("appearance_font"), subtitle: t("appearance_font_subtitle"), value: labelForFont(model.theme.fontFamily) })}${this.renderActionRow({ focusKey: "appearance:language", title: t("appearance_language"), subtitle: t("appearance_language_subtitle"), value: labelForLanguage(model.theme.language) })}</div></section></div></div>`
+      `<div class="settings-appearance-content"><div class="settings-group-heading"><div class="settings-group-title">${escapeHtml(t("appearance_color_theme"))}</div></div><section class="settings-design-card settings-appearance-colors"><div class="settings-appearance-swatches">${[...THEME_OPTIONS, { id: "CUSTOM", label: t("settings_custom_color"), color: custom, onColor: accentTextColor(custom) }].map((theme) => this.renderThemeCard(theme, String(model.theme.themeName).toUpperCase() === theme.id, `appearance:theme:${theme.id}`)).join("")}</div><div class="settings-custom-color-row"><label><span>${escapeHtml(t("settings_custom_color_picker"))}</span><input type="color" value="${custom}" data-appearance-color data-focus-key="appearance:customColor" data-zone="content" class="settings-content-focusable focusable" aria-label="${escapeHtml(t("settings_custom_color_picker"))}"></label><button type="button" class="settings-custom-hex settings-content-focusable focusable" data-zone="content" ${this.registerAction("appearance:customHex", this.actionMap.get("appearance:customHex"))} aria-label="${escapeHtml(t("settings_custom_color_hex"))}">${custom.toUpperCase()}</button></div></section><div class="settings-appearance-details"><section class="settings-design-card"><h2>${escapeHtml(t("settings_appearance_surfaces"))}</h2><div class="settings-stack">${surfaces}</div></section><section class="settings-design-card"><h2>${escapeHtml(t("appearance_font_and_language"))}</h2><div class="settings-stack">${this.renderActionRow({ focusKey: "appearance:font", title: t("appearance_font"), subtitle: t("appearance_font_subtitle"), value: labelForFont(model.theme.fontFamily) })}${this.renderActionRow({ focusKey: "appearance:language", title: t("appearance_language"), subtitle: t("appearance_language_subtitle"), value: labelForLanguage(model.theme.language) })}</div></section></div></div>`
     );
   },
 
@@ -4625,7 +4764,6 @@ export const SettingsScreen = {
       <div class="settings-group-card settings-appearance-group-card settings-theme-grid-card">
         <div class="settings-group-heading">
           <div class="settings-group-title">${escapeHtml(t("appearance_color_theme", {}, "Color Theme"))}</div>
-          <div class="settings-group-subtitle">${escapeHtml(t("appearance_color_theme_subtitle", {}, "Pick the accent color used across the app"))}</div>
         </div>
         <div class="settings-horizontal-scroll-frame">
           <div class="settings-theme-row">
@@ -4795,11 +4933,7 @@ export const SettingsScreen = {
     const onOff = (value) =>
       value ? t("settings_state_on", {}, "On") : t("settings_state_off", {}, "Off");
     const layout = model.layout;
-    const nav =
-      normalizeBrowserNavigationStyle(
-        layout.browserNavigationStyle,
-        layout.browserNavigationPlacement
-      ) || (String(document.documentElement.dataset.device) === "desktop" ? "top" : "bottom");
+    const nav = resolveBrowserNavigationStyle(layout);
     const summaries = {
       navStyle: labelForOptionId(BROWSER_NAV_STYLE_OPTIONS, nav),
       homeContent: `Hero ${onOff(layout.heroSectionEnabled)}`,
@@ -4870,6 +5004,12 @@ export const SettingsScreen = {
     BROWSER_NAV_RAIL_CORNER_OPTIONS.forEach((option) => {
       this.actionMap.set(`layout:navRailCorner:${option.id}`, () => {
         LayoutPreferences.set({ browserNavigationRailCorner: option.id });
+      });
+    });
+
+    BROWSER_NAV_SIDEPANEL_SIDE_OPTIONS.forEach((option) => {
+      this.actionMap.set(`layout:navSidebarSide:${option.id}`, () => {
+        LayoutPreferences.set({ browserNavigationSidebarSide: option.id });
       });
     });
 
@@ -5055,6 +5195,11 @@ export const SettingsScreen = {
         hideUnreleasedContent: !LayoutPreferences.get().hideUnreleasedContent
       });
     });
+    this.actionMap.set("layout:hideCalendar", () => {
+      LayoutPreferences.set({
+        hideCalendar: !LayoutPreferences.get().hideCalendar
+      });
+    });
     this.actionMap.set("layout:useEpisodeThumbnailsInCw", () => {
       LayoutPreferences.set({
         useEpisodeThumbnailsInCw: !LayoutPreferences.get().useEpisodeThumbnailsInCw
@@ -5201,18 +5346,18 @@ export const SettingsScreen = {
           ? t("settings.layout.continueWatchingSort.streamingStyle", {}, "Streaming Style")
           : t("settings.layout.continueWatchingSort.default", {}, "Default");
 
-    const wideDevice =
-      String(globalThis?.document?.documentElement?.dataset?.device || "") === "desktop";
+    const deviceClass = String(globalThis?.document?.documentElement?.dataset?.device || "");
+    const wideDevice = deviceClass === "desktop";
+    // Phones leave the persistent Sidebar out; tablets may use it as well.
+    const allowSidebarNavigation = deviceClass !== "phone";
+    const selectedNavStyle = resolveBrowserNavigationStyle(model.layout);
     const navStyleOptions = wideDevice
       ? BROWSER_NAV_STYLE_OPTIONS.filter((option) => option.id !== "bottom")
-      : BROWSER_NAV_STYLE_OPTIONS;
-    const selectedNavStyle =
-      normalizeBrowserNavigationStyle(
-        model.layout.browserNavigationStyle,
-        model.layout.browserNavigationPlacement
-      ) || (wideDevice ? "top" : "bottom");
+      : BROWSER_NAV_STYLE_OPTIONS.filter(
+          (option) => option.id !== "sidepanel" || allowSidebarNavigation
+        );
     // Browser only: the television has its own navigation and none of these
-    // three describe it.
+    // four describe it.
     const selectedCardOrientation = normalizeCatalogCardOrientation(
       model.layout.catalogCardOrientation
     );
@@ -5242,8 +5387,11 @@ export const SettingsScreen = {
     const selectedNavRailCorner = normalizeBrowserNavigationRailCorner(
       model.layout.browserNavigationRailCorner
     );
-    // Only the rail has a corner to choose, so the choice only appears once
-    // the rail is the placement in force.
+    const selectedNavSidebarSide = normalizeBrowserNavigationSidebarSide(
+      model.layout.browserNavigationSidebarSide
+    );
+    // The floating side rail keeps its three trigger corners. The persistent
+    // Sidebar style instead docks left or right and has no trigger to place.
     const navRailCornerBody =
       isDesktopBrowser && selectedNavStyle === "rail"
         ? `
@@ -5267,6 +5415,29 @@ export const SettingsScreen = {
         </div>`
         : "";
 
+    const navSidebarSideBody =
+      isDesktopBrowser && allowSidebarNavigation && selectedNavStyle === "sidepanel"
+        ? `
+        <div class="settings-group-card settings-subsection-card">
+          <div class="settings-stack">
+            <div class="settings-group-heading settings-inline-group-heading">
+              <div class="settings-group-title">${escapeHtml(t("settings_nav_sidepanel_side_title", {}, "Sidebar position"))}</div>
+              <div class="settings-group-subtitle">${escapeHtml(t("settings_nav_sidepanel_side_subtitle", {}, "Which side the sidebar sits on. It expands when you hover it and collapses to icons when the pointer leaves it."))}</div>
+            </div>
+            <div class="settings-layout-grid settings-nav-placement-grid">
+              ${BROWSER_NAV_SIDEPANEL_SIDE_OPTIONS.map((option) =>
+                this.renderNavPlacementCard(
+                  option,
+                  selectedNavSidebarSide === option.id,
+                  `layout:navSidebarSide:${option.id}`,
+                  renderNavPlacementPreviewMarkup("sidepanel", option.id)
+                )
+              ).join("")}
+            </div>
+          </div>
+        </div>`
+        : "";
+
     const navStyleBody = isDesktopBrowser
       ? `
         <div class="settings-stack">
@@ -5279,12 +5450,15 @@ export const SettingsScreen = {
                   `layout:navStyle:${option.id}`,
                   option.id === "rail"
                     ? renderNavPlacementPreviewMarkup("sidebar", selectedNavRailCorner)
-                    : renderNavPlacementPreviewMarkup(option.id)
+                    : option.id === "sidepanel"
+                      ? renderNavPlacementPreviewMarkup("sidepanel", selectedNavSidebarSide)
+                      : renderNavPlacementPreviewMarkup(option.id)
                 )
               )
               .join("")}
           </div>
           ${navRailCornerBody}
+          ${navSidebarSideBody}
         </div>`
       : "";
 
@@ -5453,6 +5627,12 @@ export const SettingsScreen = {
           subtitle: t("settings.layout.hideUnreleased.subtitle"),
           checked: Boolean(model.layout.hideUnreleasedContent)
         })}
+        ${this.renderToggleRow({
+          focusKey: "layout:hideCalendar",
+          title: t("layout_hide_calendar", {}, "Hide Calendar"),
+          subtitle: t("layout_hide_calendar_sub", {}, "Hide the Calendar button in Library Saved."),
+          checked: Boolean(model.layout.hideCalendar)
+        })}
         ${
           isDesktopBrowser
             ? this.renderCollapsibleRow({
@@ -5470,6 +5650,8 @@ export const SettingsScreen = {
       </div>
     `;
 
+    const episodeThumbnailsApply =
+      String(model.layout.continueWatchingCardStyle || "card") !== "poster";
     const continueWatchingBody = `
       <div class="settings-stack">
         ${
@@ -5492,11 +5674,21 @@ export const SettingsScreen = {
         }
         ${this.renderToggleRow({
           focusKey: "layout:useEpisodeThumbnailsInCw",
-          title: t("settings.layout.useEpisodeThumbnailsInCw.title", {}, "Use Episode Thumbnails"),
-          subtitle: t(
-            "settings.layout.useEpisodeThumbnailsInCw.subtitle",
+          title: t(
+            episodeThumbnailsApply
+              ? "settings.layout.useEpisodeThumbnailsInCw.title"
+              : "layout_use_episode_thumbnails_calendar",
             {},
-            "Show episode artwork in Continue Watching cards."
+            episodeThumbnailsApply ? "Use Episode Thumbnails" : "Use Episode Thumbnails in Calendar"
+          ),
+          subtitle: t(
+            episodeThumbnailsApply
+              ? "settings.layout.useEpisodeThumbnailsInCw.subtitle"
+              : "layout_use_episode_thumbnails_calendar_sub",
+            {},
+            episodeThumbnailsApply
+              ? "Show episode artwork in Continue Watching cards."
+              : "Poster cards do not show episode thumbnails, so this applies only to the episode calendar. When disabled, uses backdrop."
           ),
           checked: model.layout.useEpisodeThumbnailsInCw !== false
         })}
@@ -5505,14 +5697,20 @@ export const SettingsScreen = {
             ? this.renderToggleRow({
                 focusKey: "layout:blurContinueWatchingNextUp",
                 title: t(
-                  "settings.layout.blurContinueWatchingNextUp.title",
+                  episodeThumbnailsApply
+                    ? "settings.layout.blurContinueWatchingNextUp.title"
+                    : "layout_blur_calendar",
                   {},
-                  "Blur Next Up Artwork"
+                  episodeThumbnailsApply ? "Blur Next Up Artwork" : "Blur Unwatched in Calendar"
                 ),
                 subtitle: t(
-                  "settings.layout.blurContinueWatchingNextUp.subtitle",
+                  episodeThumbnailsApply
+                    ? "settings.layout.blurContinueWatchingNextUp.subtitle"
+                    : "layout_blur_calendar_sub",
                   {},
-                  "Blur upcoming episode artwork in Continue Watching."
+                  episodeThumbnailsApply
+                    ? "Blur upcoming episode artwork in Continue Watching."
+                    : "Poster cards do not show episode thumbnails, so this applies only to the episode calendar."
                 ),
                 checked: Boolean(model.layout.blurContinueWatchingNextUp)
               })
@@ -5866,11 +6064,15 @@ export const SettingsScreen = {
       .map((id) => {
         const key = `contentDiscovery:${id}`;
         this.actionMap.set(key, () => this.selectContentDiscoveryTopic(id));
+        const body =
+          id === "mediaConnections"
+            ? this.desktopMediaServersManager.render()
+            : this.contentDiscoveryManager(id)?.render() || "";
         return `<section class="settings-discovery-topic${active === id ? " is-open" : ""}" data-discovery-topic="${id}">
         <button type="button" class="settings-discovery-heading settings-content-focusable focusable" id="${prefix}-heading-${id}" aria-controls="${prefix}-body-${id}" aria-expanded="${active === id}" data-zone="content" data-role="section-toggle" ${this.registerAction(key, this.actionMap.get(key))}>
           <span class="settings-discovery-icon material-icons" aria-hidden="true">${icons[id]}</span><span class="settings-discovery-copy"><span class="settings-discovery-title">${escapeHtml(titles[id])}</span><span class="settings-discovery-summary">${escapeHtml(summary(id))}</span></span><span class="settings-discovery-chevron" aria-hidden="true">${iconSvg(ROW_ICONS.expand, "settings-row-icon")}</span>
         </button>
-        <div class="settings-discovery-body" id="${prefix}-body-${id}" role="${wide ? "tabpanel" : "region"}" aria-labelledby="${prefix}-${wide ? "tab" : "heading"}-${id}"${active === id ? "" : " hidden"}>${active === id ? (id === "mediaConnections" ? renderMediaConnections(t) : this.contentDiscoveryManager(id)?.render() || "") : ""}</div>
+        <div class="settings-discovery-body" id="${prefix}-body-${id}" role="${wide ? "tabpanel" : "region"}" aria-labelledby="${prefix}-${wide ? "tab" : "heading"}-${id}"${active === id ? "" : " hidden"}>${active === id ? body : ""}</div>
       </section>`;
       })
       .join("");
@@ -5982,11 +6184,7 @@ export const SettingsScreen = {
       );
     }
     const sectionMeta = SECTION_META.find((item) => item.id === "watchParty");
-    const header = this.renderSectionHeader({
-      ...sectionMeta,
-      subtitleKey: undefined,
-      subtitle: ""
-    });
+    const header = this.renderSectionHeader(sectionMeta);
     const message = this.watchPartyMessage
       ? `<p class="settings-party-alert">${escapeHtml(this.watchPartyMessage)}</p>`
       : "";
@@ -7215,6 +7413,9 @@ export const SettingsScreen = {
       this.actionMap.set("integration:tmdb:continueWatching", () => {
         toggleTmdbSetting("enrichContinueWatching");
       });
+      this.actionMap.set("integration:tmdb:searchSuggestions", () => {
+        toggleTmdbSetting("searchSuggestions");
+      });
       this.actionMap.set("integration:tmdb:artwork", () => {
         toggleTmdbSetting("useArtwork");
       });
@@ -7306,6 +7507,13 @@ export const SettingsScreen = {
                 "Apply TMDB enrichment to Continue Watching items"
               ),
               checked: model.tmdb.enrichContinueWatching !== false,
+              disabled: !model.tmdb.enabled
+            })}
+            ${this.renderToggleRow({
+              focusKey: "integration:tmdb:searchSuggestions",
+              title: "Search suggestions",
+              subtitle: "Show TMDB title suggestions while typing in the search bar.",
+              checked: model.tmdb.searchSuggestions !== false,
               disabled: !model.tmdb.enabled
             })}
             ${this.renderActionRow({
@@ -7593,57 +7801,49 @@ export const SettingsScreen = {
       preferences: t("settings_integrations_preferences_hint"),
       ratings: t("settings_integrations_ratings_hint")
     };
-    const collapsible = {
-      "debrid:preferences": "debridPreferences",
-      "debrid:formatting": "debridFormatting",
-      "tmdb:more": "tmdbMore"
+    const groupById = new Map(groups.map((group) => [group.id, group]));
+    const cardsFor = (keys, extraClass = "") =>
+      `<div class="settings-setting-card-grid${extraClass ? ` ${extraClass}` : ""}">${keys
+        .map((key) => rows.get(key) || "")
+        .filter(Boolean)
+        .join("")}</div>`;
+    const section = (id, content, { hint = "" } = {}) => {
+      if (!groupById.has(id)) return "";
+      const heading = titleKeys[id] ? t(titleKeys[id]) : id;
+      return `<section class="settings-integration-section" data-integration-group="${id}"><div class="settings-group-heading"><div class="settings-group-title">${escapeHtml(heading)}</div></div>${hint ? `<p class="settings-integration-hint">${escapeHtml(hint)}</p>` : ""}${content}</section>`;
     };
-    const rendered = new Map(
-      groups.map((group) => {
-        let controls = group.keys.map((key) => rows.get(key)).join("");
-        if (group.id === "preferences") {
-          const ruleKeys = group.keys.filter((key) => key.includes(":pref:"));
-          controls =
-            group.keys
-              .filter((key) => !key.includes(":pref:"))
-              .map((key) => rows.get(key))
-              .join("") +
-            debridRuleGroups(ruleKeys)
-              .map(
-                (rule) =>
-                  `<section class="settings-integration-rule"><h4>${escapeHtml(t(`settings_integrations_rule_${rule.attribute}`))}</h4><div class="settings-integration-rule-choices">${rule.keys.map((key) => rows.get(key)).join("")}</div></section>`
-              )
-              .join("");
-        }
-        const title = t(titleKeys[group.id]);
-        const hint = hints[group.id]
-          ? `<p class="settings-integration-hint">${escapeHtml(hints[group.id])}</p>`
-          : "";
-        const body = `${hint}<div class="settings-stack">${controls}</div>`;
-        const expandedKey = collapsible[`${service}:${group.id}`];
-        if (expandedKey) {
-          const focusKey = `integration:group:${expandedKey}`;
-          this.actionMap.set(focusKey, () =>
-            this.toggleExpandedSection("integration", expandedKey)
-          );
-          const open = Boolean(this.expandedSections.integration[expandedKey]);
-          const panelId = `${this.integrationSettingsContentId}-${expandedKey}`;
-          return [
-            group.id,
-            `<section class="settings-integration-group settings-integration-fold" data-integration-group="${group.id}"><button type="button" class="settings-integration-group-toggle settings-content-focusable focusable" data-zone="content" data-role="section-toggle" aria-expanded="${open}" aria-controls="${panelId}" ${this.registerAction(focusKey, this.actionMap.get(focusKey))}><span>${escapeHtml(title)}</span><span aria-hidden="true">${iconSvg(ROW_ICONS.expand, "settings-row-icon")}</span></button><div id="${panelId}" class="settings-integration-group-body"${open ? "" : " hidden"}>${body}</div></section>`
-          ];
-        }
-        return [
-          group.id,
-          `<section class="settings-integration-group" data-integration-group="${group.id}"><h3>${escapeHtml(title)}</h3>${body}</section>`
-        ];
-      })
-    );
-    if (service === "debrid")
-      return `${rendered.get("accounts") || ""}<div class="settings-integration-columns"><div>${rendered.get("playback") || ""}</div><div>${rendered.get("preferences") || ""}${rendered.get("formatting") || ""}</div></div>${rendered.get("additional") || ""}`;
-    if (service === "tmdb")
-      return `${rendered.get("connection") || ""}<div class="settings-integration-columns"><div>${rendered.get("usage") || ""}</div><div>${rendered.get("information") || ""}</div></div>${rendered.get("more") || ""}${rendered.get("additional") || ""}`;
-    return [...rendered.values()].join("");
+    if (service === "debrid") {
+      const accounts = groupById.get("accounts");
+      const playback = groupById.get("playback");
+      const preferences = groupById.get("preferences");
+      const formatting = groupById.get("formatting");
+      const additional = groupById.get("additional");
+      const preferenceRows = preferences
+        ? preferences.keys.filter((key) => !key.includes(":pref:"))
+        : [];
+      const preferenceRuleKeys = preferences
+        ? preferences.keys.filter((key) => key.includes(":pref:"))
+        : [];
+      const preferencesBody = [
+        preferenceRows.length ? cardsFor(preferenceRows) : "",
+        ...debridRuleGroups(preferenceRuleKeys).map(
+          (rule) =>
+            `<section class="settings-integration-rule"><div class="settings-group-heading"><div class="settings-group-title">${escapeHtml(t(`settings_integrations_rule_${rule.attribute}`))}</div></div>${cardsFor(rule.keys, "settings-integration-rule-choices")}</section>`
+        )
+      ].join("");
+      return [
+        accounts
+          ? `<div class="settings-integration-section" data-integration-group="accounts">${cardsFor(accounts.keys, "settings-integration-provider-cards")}</div>`
+          : "",
+        section("playback", playback ? cardsFor(playback.keys) : ""),
+        section("preferences", preferencesBody, { hint: hints.preferences || "" }),
+        section("formatting", formatting ? cardsFor(formatting.keys) : ""),
+        section("additional", additional ? cardsFor(additional.keys) : "")
+      ].join("");
+    }
+    return groups
+      .map((group) => section(group.id, cardsFor(group.keys), { hint: hints[group.id] || "" }))
+      .join("");
   },
 
   renderBrowserIntegrations(model) {
@@ -7663,7 +7863,12 @@ export const SettingsScreen = {
       mdblist: t("settings.integration.mdblist.subtitle"),
       animeskip: t("settings.integration.animeskip.subtitle")
     };
-    const icons = { debrid: "cloud", tmdb: "movie", mdblist: "star", animeskip: "skip_next" };
+    const serviceLogos = {
+      debrid: "assets/icons/connected_services.svg",
+      tmdb: "assets/icons/tmdb_logo.svg",
+      mdblist: "assets/icons/mdblist_logo.svg",
+      animeskip: "assets/icons/anime_skip_logo.svg"
+    };
     const onOff = (value) =>
       t(value ? "settings_state_on" : "settings_state_off", {}, value ? "On" : "Off");
     const credential = (value) =>
@@ -7695,7 +7900,7 @@ export const SettingsScreen = {
     const card = (id, mobile) => {
       const key = `integration:service:${id}`;
       const bodyId = `${this.integrationSettingsContentId}-${id}`;
-      return `<button type="button" class="settings-integration-service${mobile ? " settings-integration-service-mobile" : ""} settings-content-focusable focusable" data-zone="content" data-role="section-toggle" ${mobile ? `aria-expanded="${active === id}"` : `aria-pressed="${active === id}"`} aria-controls="${bodyId}" ${this.registerAction(key, this.actionMap.get(key))}><span class="settings-integration-icon material-icons" aria-hidden="true">${icons[id]}</span><span class="settings-integration-copy"><span class="settings-integration-name">${escapeHtml(titles[id])}</span><span class="settings-integration-summary">${escapeHtml(summaries[id])}</span></span>${mobile ? `<span class="settings-integration-chevron" aria-hidden="true">${iconSvg(ROW_ICONS.expand, "settings-row-icon")}</span>` : ""}</button>`;
+      return `<button type="button" class="settings-integration-service settings-integration-service-${id}${mobile ? " settings-integration-service-mobile" : ""} settings-content-focusable focusable" data-integration-card="${id}" data-zone="content" data-role="section-toggle" ${mobile ? `aria-expanded="${active === id}"` : `aria-pressed="${active === id}"`} aria-controls="${bodyId}" ${this.registerAction(key, this.actionMap.get(key))}><span class="settings-integration-icon" aria-hidden="true"><img src="${escapeHtml(serviceLogos[id])}" alt="" /></span><span class="settings-integration-copy"><span class="settings-integration-name">${escapeHtml(titles[id])}</span><span class="settings-integration-summary">${escapeHtml(summaries[id])}</span></span>${mobile ? `<span class="settings-integration-chevron" aria-hidden="true">${iconSvg(ROW_ICONS.expand, "settings-row-icon")}</span>` : ""}</button>`;
     };
     const panels = INTEGRATION_SERVICES.map(
       (id) =>
@@ -7746,13 +7951,15 @@ export const SettingsScreen = {
     return (
       this.renderSectionHeader(SECTION_META.find((item) => item.id === "streams")) +
       `<div class="settings-fusion-workspace">
+        <div class="settings-fusion-settings">
+          <section class="settings-design-card settings-fusion-display">
+            <h2>${escapeHtml(t("settings_stream_appearance_group"))}</h2>
+            <p class="settings-design-hint">${escapeHtml(t("settings_fusion_display_hint"))}</p>
+            <div class="settings-stack">${controls}</div>
+          </section>
+          <section class="settings-design-card settings-fusion-sources">${sourcesHtml}</section>
+        </div>
         <div class="settings-fusion-live-example">${this.renderSettingsStreamPreview(model)}</div>
-        <section class="settings-design-card settings-fusion-display">
-          <h2>${escapeHtml(t("settings_stream_appearance_group"))}</h2>
-          <p class="settings-design-hint">${escapeHtml(t("settings_fusion_display_hint"))}</p>
-          <div class="settings-stack">${controls}</div>
-        </section>
-        <section class="settings-design-card settings-fusion-sources">${sourcesHtml}</section>
       </div>`
     );
   },
@@ -8785,29 +8992,7 @@ export const SettingsScreen = {
     });
     this.actionMap.set("playback:autoStreamSources", () => {
       const scope = ProfileManager.getActiveProfileId();
-      const addons = addonRepository.getConfiguredAddons();
-      const repositories = PluginManager.repositories;
-      const pluginNames = repositories
-        .listRepositories()
-        .filter((repo) => repo.enabled !== false)
-        .flatMap((repo) => {
-          const names = repositories
-            .listScrapers(repo.id)
-            .filter((scraper) => scraper.enabled !== false);
-          return repositories.groupStreamsByRepository && names.length ? [repo] : names;
-        });
-      const plugins = [...PluginManager.listPluginSources(), ...pluginNames]
-        .filter((source) => source?.enabled !== false)
-        .map((source) => String(source?.name || "").trim())
-        .filter(Boolean);
-      const sources = {
-        addons: listAutoplayStreamAddons(addons),
-        plugins,
-        servers: MediaConnectionsStore.get().servers.map((server) => ({
-          id: server.id,
-          label: server.name
-        }))
-      };
+      const sources = collectSourcePriorityChoices();
       const settings = PlayerSettingsStore.get();
       this.openOptionDialog({
         title: t("autoplay_allowed_sources", {}, "Allowed Sources"),
@@ -8957,6 +9142,7 @@ export const SettingsScreen = {
           })
       })
     );
+    togglePlayerSetting("playback:assSubtitleRendering", "assSubtitleRenderingEnabled");
     this.actionMap.set("playback:renderMode", () => {
       this.openOptionDialog({
         title: t("settings.dialogs.subtitleRenderMode"),
@@ -9565,6 +9751,12 @@ export const SettingsScreen = {
             : ""
         }
 `;
+    const autoplayBody = `
+      <div class="settings-group-heading"><div class="settings-group-title">${escapeHtml(t("essential_stream_selection", {}, "Stream selection"))}</div></div>
+      ${autoSelectionRows}
+      <div class="settings-group-heading"><div class="settings-group-title">${escapeHtml(t("next_episode_label", {}, "Next Episode"))}</div></div>
+      ${nextEpisodeRows}${nextEpisodeDetailsRows}
+    `;
     const generalBody = `<div class="settings-stack">${externalRows}${nextEpisodeRows}${skipIntroRows}${playerInformationRows}${autoSkipRows}${clockRows}${nextEpisodeDetailsRows}${autoSelectionRows}</div>`;
 
     this.actionMap.set("playback:filenameRouting", () =>
@@ -9590,6 +9782,20 @@ export const SettingsScreen = {
         onSelect: (option) => PlayerSettingsStore.set({ probeStream: option.id })
       })
     );
+    const probeStreamRow = shouldOfferProbeStream(model.player)
+      ? this.renderActionRow({
+          focusKey: "playback:probeStream",
+          title: probeStreamTitle,
+          subtitle: t(
+            "settings_probe_stream_subtitle",
+            {},
+            "Read stream metadata to choose how to play it. Check Unknown streams and filename estimates that indicate transcoding, or check every stream with Always."
+          ),
+          value:
+            probeStreamOptions.find((option) => option.id === model.player.probeStream)?.label ||
+            probeStreamOptions[0].label
+        })
+      : "";
     const filenameFilterTitle = t("quick_setup_filter", {}, "Stream filter");
     this.actionMap.set("playback:filenameStreamFilter", () => {
       const settings = PlayerSettingsStore.get();
@@ -9742,22 +9948,7 @@ export const SettingsScreen = {
 </div>
 
       ${isDesktopBrowser ? "" : filenameRoutingRow}
-      ${
-        shouldOfferProbeStream(model.player)
-          ? this.renderActionRow({
-              focusKey: "playback:probeStream",
-              title: probeStreamTitle,
-              subtitle: t(
-                "settings_probe_stream_subtitle",
-                {},
-                "Read stream metadata to choose how to play it. Check Unknown streams and filename estimates that indicate transcoding, or check every stream with Always."
-              ),
-              value:
-                probeStreamOptions.find((option) => option.id === model.player.probeStream)
-                  ?.label || probeStreamOptions[0].label
-            })
-          : ""
-      }
+      ${isDesktopBrowser ? "" : probeStreamRow}
       ${isDesktopBrowser ? "" : streamFilterRows}
       <div class="settings-stack">
         ${
@@ -9838,6 +10029,7 @@ export const SettingsScreen = {
           checked: Boolean(model.player.subtitleStyle?.showOnlyPreferredLanguages)
         })}
         ${this.renderActionRow({ focusKey: "playback:subtitleStartupMode", title: t("sub_startup_mode_title", {}, "Subtitle startup mode"), subtitle: t("sub_startup_mode_all_desc", {}, "Choose how addon subtitles are loaded at startup"), value: t(model.player.addonSubtitleStartupMode === "FAST_STARTUP" ? "sub_startup_mode_fast" : model.player.addonSubtitleStartupMode === "PREFERRED_ONLY" ? "sub_startup_mode_preferred" : "sub_startup_mode_all") })}
+        <div class="settings-group-heading"><div class="settings-group-title">${escapeHtml(t("subtitle_style_group_timing", {}, "Timing"))}</div></div>
         ${this.renderToggleRow({
           focusKey: "playback:subtitleAutoSync",
           title: t("subtitle_auto_sync_title", {}, "Subtitle AutoSync"),
@@ -9862,6 +10054,7 @@ export const SettingsScreen = {
               })
             : ""
         }
+        <div class="settings-group-heading"><div class="settings-group-title">${escapeHtml(t("subtitle_tab_style", {}, "Style"))}</div></div>
         ${this.renderActionRow({
           focusKey: "playback:subtitleSize",
           title: t("settings.playback.subtitleSize.title", {}, "Subtitle size"),
@@ -9941,6 +10134,17 @@ export const SettingsScreen = {
               })
             : ""
         }
+        <div class="settings-group-heading"><div class="settings-group-title">${escapeHtml(t("sub_advanced_section", {}, "Advanced Subtitle Rendering"))}</div></div>
+        ${this.renderToggleRow({
+          focusKey: "playback:assSubtitleRendering",
+          title: t("sub_libass", {}, "Use libass for ASS/SSA subtitles"),
+          subtitle: t(
+            "sub_libass_sub",
+            {},
+            "Experimental: advanced ASS/SSA rendering (styles, positioning, animations)"
+          ),
+          checked: model.player.assSubtitleRenderingEnabled !== false
+        })}
         ${this.renderActionRow({
           focusKey: "playback:renderMode",
           title: t("settings.playback.renderMode.title"),
@@ -9979,18 +10183,16 @@ export const SettingsScreen = {
       `;
       const generalRows = playerInformationRows + clockRows + streamFilterRows;
       const preview = this.renderSettingsStreamPreview(model, true);
-      const general = this.usesSettingsPanels()
-        ? preview + stack(generalRows + streamFilterHelp)
-        : stack(generalRows + preview + streamFilterHelp);
+      const general = stack(generalRows + streamFilterHelp) + preview;
       return (
         this.renderSectionHeader(SECTION_META.find((item) => item.id === "playback")) +
         this.renderBrowserPlaybackSections(model, {
           general,
-          autoplay: stack(nextEpisodeRows + nextEpisodeDetailsRows + autoSelectionRows),
+          autoplay: stack(autoplayBody),
           audio: `<div class="settings-playback-audio-controls">${audioBody}</div>`,
           subtitles: this.renderSettingsSubtitlePreview(model.player.subtitleStyle) + subtitleBody,
           skipping: stack(skipIntroRows + autoSkipRows),
-          external: stack(externalRows + mediabunnyRows + filenameRoutingRow),
+          external: stack(externalRows + mediabunnyRows + filenameRoutingRow + probeStreamRow),
           p2p: p2pBody
         })
       );
@@ -10667,14 +10869,12 @@ export const SettingsScreen = {
       ...(simklConnected ? [{ id: WatchProgressSource.SIMKL, label: "Simkl" }] : []),
       ...(mdbListConnected ? [{ id: WatchProgressSource.MDBLIST, label: "MDBList" }] : [])
     ];
+    const ratingSources = TrackingRatings.availableSources();
 
     this.actionMap.set("tracking:desktop:trakt", () => this.toggleDesktopTrackingSection("trakt"));
     this.actionMap.set("tracking:desktop:simkl", () => this.toggleDesktopTrackingSection("simkl"));
     this.actionMap.set("tracking:desktop:mdblist", () =>
       this.toggleDesktopTrackingSection("mdblist")
-    );
-    this.actionMap.set("tracking:desktop:behavior", () =>
-      this.toggleDesktopTrackingSection("behavior")
     );
     for (const provider of ["trakt", "simkl", "mdblist"]) {
       this.actionMap.set(`tracking:desktop:${provider}:copy`, () =>
@@ -10838,6 +11038,33 @@ export const SettingsScreen = {
         onSelect: (option) => TraktSettingsStore.setWatchProgressSource(option.id)
       });
     });
+    this.actionMap.set("tracking:desktop:ratings", () => {
+      if (!ratingSources.length) return;
+      this.openOptionDialog({
+        title: t("tracking_ratings_title", {}, "Ratings"),
+        message: t(
+          "tracking_ratings_dialog_subtitle",
+          {},
+          "Pick the service ratings are read from. Saving a rating writes it to every connected tracker."
+        ),
+        options: [
+          {
+            id: "off",
+            label: t("trakt_setting_off", {}, "Off"),
+            secondary: ratingSourceDescription(null)
+          },
+          ...ratingSources.map((source) => ({
+            id: source,
+            label: ratingSourceLabel(source),
+            secondary: ratingSourceDescription(source)
+          }))
+        ],
+        selectedId: TrackingRatings.source() || "off",
+        returnFocusKey: "tracking:desktop:ratings",
+        optionRenderer: "single-choice",
+        onSelect: (option) => TrackingRatings.setSource(option.id === "off" ? null : option.id)
+      });
+    });
     this.actionMap.set("tracking:desktop:cw", () => {
       this.openOptionDialog({
         title: "Continue Watching window",
@@ -10954,24 +11181,114 @@ export const SettingsScreen = {
           ? `<p class="settings-row-subtitle">Trakt browser authentication is unavailable on this server.</p>`
           : `<p class="settings-row-subtitle">Connect Trakt to sync lists, watched history, playback progress, and scrobbles.</p>
              ${inlineButton("tracking:desktop:trakt:connect", "Connect Trakt")}`;
-    const behaviorBody = `
-      ${this.renderActionRow({ focusKey: "tracking:desktop:library", title: "Library source", subtitle: "Choose the service Nuvio reads for your Library.", value: librarySources.find((item) => item.id === settings.librarySourceMode)?.label || "Nuvio" })}
-      ${this.renderActionRow({ focusKey: "tracking:desktop:progress", title: "Watch progress source", subtitle: "Choose the service Nuvio reads for resume and Continue Watching.", value: progressSources.find((item) => item.id === settings.watchProgressSource)?.label || "Nuvio Sync" })}
-      ${traktConnected ? this.renderActionRow({ focusKey: "tracking:desktop:cw", title: "Continue Watching window", subtitle: "Trakt history considered for Continue Watching.", value: settings.continueWatchingDaysCap === 0 ? "All history" : `${settings.continueWatchingDaysCap} days` }) : ""}
-      ${traktConnected ? this.renderToggleRow({ focusKey: "tracking:desktop:comments", title: "Trakt comments", subtitle: "Show Trakt reviews on metadata pages.", checked: Boolean(settings.showMetaComments) }) : ""}
-      ${traktConnected ? this.renderActionRow({ focusKey: "tracking:desktop:related", title: "More Like This source", subtitle: "Choose related titles from Trakt or TMDB.", value: settings.moreLikeThisSource === MoreLikeThisSourcePreference.TMDB ? "TMDB" : "Trakt" }) : ""}
-      ${simklConnected ? this.renderActionRow({ focusKey: "tracking:desktop:anime", title: "Simkl anime ID", subtitle: "Preferred catalog identity for anime matching.", value: settings.simklAnimeIdPreference === SimklAnimeIdPreference.MAL ? "MyAnimeList" : settings.simklAnimeIdPreference === SimklAnimeIdPreference.KITSU ? "Kitsu" : "IMDb / TMDB" }) : ""}
-    `;
+    const behaviorSourceRows = [
+      this.renderActionRow({
+        focusKey: "tracking:desktop:library",
+        title: "Library source",
+        subtitle: "Choose the service Nuvio reads for your Library.",
+        value:
+          librarySources.find((item) => item.id === settings.librarySourceMode)?.label || "Nuvio"
+      }),
+      this.renderActionRow({
+        focusKey: "tracking:desktop:progress",
+        title: "Watch progress source",
+        subtitle: "Choose the service Nuvio reads for resume and Continue Watching.",
+        value:
+          progressSources.find((item) => item.id === settings.watchProgressSource)?.label ||
+          "Nuvio Sync"
+      }),
+      ratingSources.length
+        ? this.renderActionRow({
+            focusKey: "tracking:desktop:ratings",
+            title: t("tracking_ratings_title", {}, "Ratings"),
+            subtitle: t(
+              "tracking_ratings_subtitle",
+              {},
+              "Pick the service ratings are read from; saving writes to every connected tracker."
+            ),
+            value: ratingSourceLabel(TrackingRatings.source())
+          })
+        : ""
+    ].filter(Boolean);
+    const behaviorRows = [
+      traktConnected
+        ? this.renderActionRow({
+            focusKey: "tracking:desktop:cw",
+            title: "Continue Watching window",
+            subtitle: "Trakt history considered for Continue Watching.",
+            value:
+              settings.continueWatchingDaysCap === 0
+                ? "All history"
+                : `${settings.continueWatchingDaysCap} days`
+          })
+        : "",
+      traktConnected
+        ? this.renderToggleRow({
+            focusKey: "tracking:desktop:comments",
+            title: "Trakt comments",
+            subtitle: "Show Trakt reviews on metadata pages.",
+            checked: Boolean(settings.showMetaComments)
+          })
+        : "",
+      traktConnected
+        ? this.renderActionRow({
+            focusKey: "tracking:desktop:related",
+            title: "More Like This source",
+            subtitle: "Choose related titles from Trakt or TMDB.",
+            value:
+              settings.moreLikeThisSource === MoreLikeThisSourcePreference.TMDB ? "TMDB" : "Trakt"
+          })
+        : "",
+      simklConnected
+        ? this.renderActionRow({
+            focusKey: "tracking:desktop:anime",
+            title: "Simkl anime ID",
+            subtitle: "Preferred catalog identity for anime matching.",
+            value:
+              settings.simklAnimeIdPreference === SimklAnimeIdPreference.MAL
+                ? "MyAnimeList"
+                : settings.simklAnimeIdPreference === SimklAnimeIdPreference.KITSU
+                  ? "Kitsu"
+                  : "IMDb / TMDB"
+          })
+        : ""
+    ].filter(Boolean);
+    const behaviorBody = [
+      {
+        title: t("tracking_sources_title", {}, "Sources"),
+        rows: behaviorSourceRows
+      },
+      {
+        title: "Behavior",
+        rows: behaviorRows
+      }
+    ]
+      .filter((group) => group.rows.length)
+      .map(
+        (group) => `
+          <section class="settings-tracking-behavior-group">
+            <div class="settings-group-heading"><div class="settings-group-title">${escapeHtml(group.title)}</div></div>
+            <div class="settings-setting-card-grid">${group.rows.join("")}</div>
+          </section>
+        `
+      )
+      .join("");
 
     return `
       ${this.renderSectionHeader(SECTION_META.find((item) => item.id === "trakt"))}
-      <div class="settings-group-card settings-group-card-fill">
-        <div class="settings-stack settings-desktop-tracking-stack">
-          ${this.renderCollapsibleRow({ focusKey: "tracking:desktop:trakt", title: "Trakt", subtitle: traktConnected ? `Connected as ${trakt.username || "Trakt user"}` : traktWaiting ? "Waiting for approval" : traktBridgeStatus === "unavailable" ? "Unavailable on this server" : "Not connected", expanded: Boolean(expanded.trakt), bodyHtml: expanded.trakt ? `${traktBody}${this.desktopTraktErrorMessage ? `<p class="settings-tracking-error">${escapeHtml(this.desktopTraktErrorMessage)}</p>` : ""}` : "", classes: "settings-collapsible-tracking tracking-provider-card tracking-provider-card-trakt", leadingIconSrc: "assets/icons/trakt_tv_glyph.svg" })}
-          ${this.renderCollapsibleRow({ focusKey: "tracking:desktop:simkl", title: "Simkl", subtitle: simklConnected ? `Connected as ${simkl.username || "Simkl user"}` : simklWaiting ? "Waiting for approval" : "Not connected", expanded: Boolean(expanded.simkl), bodyHtml: expanded.simkl ? `${simklBody}${this.desktopSimklErrorMessage ? `<p class="settings-tracking-error">${escapeHtml(this.desktopSimklErrorMessage)}</p>` : ""}` : "", classes: "settings-collapsible-tracking tracking-provider-card tracking-provider-card-simkl", leadingIconSrc: "assets/icons/simkl_tv_glyph.svg" })}
-          ${this.renderCollapsibleRow({ focusKey: "tracking:desktop:mdblist", title: "MDBList", subtitle: mdbListConnected ? `Connected as ${mdbList.username || "MDBList user"}` : mdbListWaiting ? "Waiting for approval" : mdbListBridgeStatus === "unavailable" ? "Unavailable on this server" : "Not connected", expanded: Boolean(expanded.mdblist), bodyHtml: expanded.mdblist ? `${mdbListBody}${this.desktopMdbListErrorMessage ? `<p class="settings-tracking-error">${escapeHtml(this.desktopMdbListErrorMessage)}</p>` : ""}` : "", classes: "settings-collapsible-tracking tracking-provider-card tracking-provider-card-mdblist", leadingIconSrc: "assets/icons/mdblist_logo.svg" })}
-          ${this.renderCollapsibleRow({ focusKey: "tracking:desktop:behavior", title: "Sources & Behavior", subtitle: "Choose the sources used for Library, progress, and related content.", expanded: Boolean(expanded.behavior), bodyHtml: expanded.behavior ? behaviorBody : "", classes: "settings-collapsible-tracking" })}
-        </div>
+      <div class="settings-stack settings-desktop-tracking-stack">
+        ${this.renderCollapsibleRow({ focusKey: "tracking:desktop:trakt", title: "Trakt", subtitle: traktConnected ? `Connected as ${trakt.username || "Trakt user"}` : traktWaiting ? "Waiting for approval" : traktBridgeStatus === "unavailable" ? "Unavailable on this server" : "Not connected", expanded: Boolean(expanded.trakt), bodyHtml: expanded.trakt ? `${traktBody}${this.desktopTraktErrorMessage ? `<p class="settings-tracking-error">${escapeHtml(this.desktopTraktErrorMessage)}</p>` : ""}` : "", classes: "settings-collapsible-tracking tracking-provider-card tracking-provider-card-trakt", leadingIconSrc: "assets/icons/trakt_tv_glyph.svg" })}
+        ${this.renderCollapsibleRow({ focusKey: "tracking:desktop:simkl", title: "Simkl", subtitle: simklConnected ? `Connected as ${simkl.username || "Simkl user"}` : simklWaiting ? "Waiting for approval" : "Not connected", expanded: Boolean(expanded.simkl), bodyHtml: expanded.simkl ? `${simklBody}${this.desktopSimklErrorMessage ? `<p class="settings-tracking-error">${escapeHtml(this.desktopSimklErrorMessage)}</p>` : ""}` : "", classes: "settings-collapsible-tracking tracking-provider-card tracking-provider-card-simkl", leadingIconSrc: "assets/icons/simkl_tv_glyph.svg" })}
+        ${this.renderCollapsibleRow({ focusKey: "tracking:desktop:mdblist", title: "MDBList", subtitle: mdbListConnected ? `Connected as ${mdbList.username || "MDBList user"}` : mdbListWaiting ? "Waiting for approval" : mdbListBridgeStatus === "unavailable" ? "Unavailable on this server" : "Not connected", expanded: Boolean(expanded.mdblist), bodyHtml: expanded.mdblist ? `${mdbListBody}${this.desktopMdbListErrorMessage ? `<p class="settings-tracking-error">${escapeHtml(this.desktopMdbListErrorMessage)}</p>` : ""}` : "", classes: "settings-collapsible-tracking tracking-provider-card tracking-provider-card-mdblist", leadingIconSrc: "assets/icons/mdblist_logo.svg" })}
+        <section class="settings-tracking-behavior">
+          <div class="settings-tracking-behavior-head">
+            <div class="settings-row-copy">
+              <span class="settings-row-title">Sources & Behavior</span>
+              <span class="settings-row-subtitle">Choose the sources used for Library, progress, and related content.</span>
+            </div>
+          </div>
+          <div class="settings-tracking-behavior-body">${behaviorBody}</div>
+        </section>
       </div>
     `;
   },
@@ -11167,8 +11484,7 @@ export const SettingsScreen = {
 
     return `
       ${this.renderSectionHeader(SECTION_META.find((item) => item.id === "about"))}
-      <div class="settings-group-card settings-group-card-fill">
-        <div class="settings-about-brand">
+      <div class="settings-about-brand">
           <img class="settings-about-logo" src="assets/brand/app_logo_wordmark.png" alt="${escapeHtml(APP_IDENTITY.name)}" />
           <h2 class="settings-about-name">${escapeHtml(APP_IDENTITY.name)}</h2>
           ${
@@ -11186,7 +11502,9 @@ export const SettingsScreen = {
           <p class="settings-about-copy">Maintained by ${escapeHtml(APP_IDENTITY.maintainer)}.</p>
           <p class="settings-about-copy">Independent community fork. Not affiliated with or endorsed by NuvioMedia.</p>
         </div>
-        <div class="settings-stack">
+        <section class="settings-about-group">
+          <div class="settings-group-heading"><div class="settings-group-title">Project</div></div>
+          <div class="settings-stack">
           ${this.renderActionRow({ focusKey: "about:source", title: "Source Code", subtitle: "View this community fork on GitHub.", external: true })}
           ${this.renderActionRow({ focusKey: "about:issues", title: "Report an Issue", subtitle: "Open an issue for this community fork.", external: true })}
           ${this.renderActionRow({ focusKey: "about:upstream", title: "Upstream Project", subtitle: "View the original Nuvio project.", external: true })}
@@ -11208,6 +11526,11 @@ export const SettingsScreen = {
             subtitle: t("settings.about.privacyPolicy.subtitle"),
             external: true
           })}
+          </div>
+        </section>
+        <section class="settings-about-group">
+          <div class="settings-group-heading"><div class="settings-group-title">Community</div></div>
+          <div class="settings-stack">
           ${
             isDesktopBrowser
               ? this.renderCollapsibleRow({
@@ -11242,14 +11565,19 @@ export const SettingsScreen = {
                   subtitle: t("licenses_attributions_section_data", {}, "Data & services")
                 })
           }
+          </div>
+        </section>
+        <section class="settings-about-group">
+          <div class="settings-group-heading"><div class="settings-group-title">Developer</div></div>
+          <div class="settings-stack">
           ${this.renderActionRow({
             focusKey: "about:debugConsole",
             title: t("about_debug_console_title", {}, "Console debug"),
             subtitle: t("about_debug_console_subtitle", {}, "Show latest error/warning events"),
             leadingIcon: "terminal"
           })}
-        </div>
-      </div>
+          </div>
+        </section>
     `;
   },
 
@@ -11276,8 +11604,48 @@ export const SettingsScreen = {
         syncOfflineProgress: !PlayerSettingsStore.get().syncOfflineProgress
       });
     });
+    this.actionMap.set("downloads:convertFormat", () => {
+      PlayerSettingsStore.set({
+        convertOfflineDownloads: !PlayerSettingsStore.get().convertOfflineDownloads
+      });
+    });
     this.actionMap.set("downloads:requestPersistent", async () => {
       await requestBrowserOfflinePersistentStorage();
+    });
+    this.actionMap.set("downloads:autoSourceOrder", () => {
+      this.openOptionDialog({
+        title: t("autoplay_strategy_title", {}, "Automatic source selection order"),
+        options: STREAM_AUTOPLAY_STRATEGY_OPTIONS.map((option) => ({
+          ...option,
+          label: t(option.labelKey, {}, option.label)
+        })),
+        selectedId: getDownloadAutoSourcePolicy(PlayerSettingsStore.get()).strategy,
+        returnFocusKey: "downloads:autoSourceOrder",
+        onSelect: (option) => {
+          const policy = getDownloadAutoSourcePolicy(PlayerSettingsStore.get());
+          PlayerSettingsStore.set({
+            downloadAutoSourcePolicy: { ...policy, strategy: option.id }
+          });
+        }
+      });
+    });
+    this.actionMap.set("downloads:autoSources", () => {
+      const scope = ProfileManager.getActiveProfileId();
+      const sources = collectSourcePriorityChoices();
+      this.openOptionDialog({
+        title: t("autoplay_allowed_sources", {}, "Allowed Sources"),
+        messageHtml: renderDownloadSources(sources, PlayerSettingsStore.get(), t),
+        dialogClassName: "settings-autoplay-sources-dialog",
+        options: [{ id: "done", label: t("collections_editor_done", {}, "Done") }],
+        returnFocusKey: "downloads:autoSources",
+        onRender: (slot) =>
+          bindDownloadSources(slot, {
+            read: () => PlayerSettingsStore.get(),
+            save: (changes) => {
+              if (scope === ProfileManager.getActiveProfileId()) PlayerSettingsStore.set(changes);
+            }
+          })
+      });
     });
     this.actionMap.set("downloads:playbackTarget", () => {
       this.openOptionDialog({
@@ -11338,6 +11706,32 @@ export const SettingsScreen = {
     return `
       ${this.renderSectionHeader(SECTION_META.find((item) => item.id === "downloads"))}
       ${this.downloadCleanupMessage ? `<div class="settings-text-dialog-message">${escapeHtml(this.downloadCleanupMessage)}</div>` : ""}
+      <div class="settings-group-heading"><div class="settings-group-title">Source selection</div></div>
+      <div class="settings-group-card"><div class="settings-stack">
+        ${this.renderActionRow({
+          focusKey: "downloads:autoSourceOrder",
+          title: t("autoplay_strategy_title", {}, "Automatic source selection order"),
+          subtitle: t(
+            "autoplay_strategy_help",
+            {},
+            "Follow the source order or try the first eligible result."
+          ),
+          value: labelForOptionId(
+            STREAM_AUTOPLAY_STRATEGY_OPTIONS,
+            getDownloadAutoSourcePolicy(model.player || {}).strategy,
+            "Follow priority"
+          )
+        })}
+        ${this.renderActionRow({
+          focusKey: "downloads:autoSources",
+          title: t("autoplay_allowed_sources", {}, "Allowed Sources"),
+          subtitle: t(
+            "autoplay_source_priority_hint",
+            {},
+            "Drag groups and sources to set priority. Switch groups or individual sources on or off."
+          )
+        })}
+      </div></div>
       <div class="settings-group-heading"><div class="settings-group-title">Playback</div></div>
       <div class="settings-group-card"><div class="settings-stack">
         ${this.renderActionRow({ focusKey: "downloads:playbackTarget", title: "Play downloaded media with", subtitle: "Handing a file to another app copies it; that app then keeps its own copy.", value: { ask: "Ask every time", internal: "Nuvio player", external: "Another app" }[normalizeOfflinePlaybackTarget(model.player?.offlinePlaybackTarget)], leadingIcon: "play_circle" })}
@@ -11346,6 +11740,13 @@ export const SettingsScreen = {
           title: "Sync offline progress (experimental)",
           subtitle: t("settings_offline_progress_description"),
           checked: Boolean(model.player?.syncOfflineProgress)
+        })}
+        ${this.renderToggleRow({
+          focusKey: "downloads:convertFormat",
+          title: "Convert downloads for this device",
+          subtitle:
+            "After a download finishes, use the configured client or server remux/transcode route to make the file playable here. The original file is kept if conversion fails; temporary extra storage is needed while converting.",
+          checked: Boolean(model.player?.convertOfflineDownloads)
         })}
       </div></div>
       <div class="settings-group-heading"><div class="settings-group-title">Storage</div></div>
@@ -11606,15 +12007,19 @@ export const SettingsScreen = {
     }
     if (
       isDesktopBrowser &&
+      section.id === "contentDiscovery" &&
+      this.contentDiscoveryActiveTopic === "mediaConnections"
+    ) {
+      this.desktopMediaServersManager.bind(contentSlot);
+    }
+    if (
+      isDesktopBrowser &&
       this.expandedSections?.layout?.homeCatalogs &&
       section.id === "layout"
     ) {
       this.desktopHomeCatalogManager.bind(contentSlot);
     }
 
-    if (section.id === "contentDiscovery") {
-      bindMediaConnections(contentSlot, () => this.render({ refreshModel: false }), t);
-    }
     const dialogHtml = this.optionDialog ? this.renderOptionDialog() : this.renderTextDialog();
     if (dialogSlot && dialogSlot._settingsDialogMarkup !== dialogHtml) {
       dialogSlot.innerHTML = dialogHtml;
@@ -12584,6 +12989,7 @@ export const SettingsScreen = {
     this.contentDiscoveryActiveTopic = null;
     this.contentDiscoveryContentId = null;
     this.contentDiscoveryLoaded = null;
+    this.desktopMediaServersManager?.dispose?.();
     this.playbackSettingsLayoutQuery?.removeEventListener?.(
       "change",
       this.playbackSettingsLayoutChanged

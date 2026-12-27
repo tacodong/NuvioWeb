@@ -442,7 +442,10 @@
     <string name="network_connection_offline">Offline</string>
     <string name="advanced_section_performance">Performa &amp; navigasi</string>
     <string name="advanced_section_diagnostics">Diagnostik</string>
+    <string name="advanced_section_startup">Saat mulai</string>
     <string name="advanced_section_cache">Cache</string>
+    <string name="appearance_startup_splash">Splash Saat Mulai</string>
+    <string name="appearance_startup_splash_subtitle">Tampilkan animasi peluncuran Nuvio saat aplikasi dimulai</string>
     <string name="advanced_fast_horizontal_navigation">Navigasi Horizontal Cepat</string>
     <string name="advanced_fast_horizontal_navigation_subtitle">Tingkatkan kecepatan pengulangan D-pad di baris sambil menjaga pembatasan pengulangan tetap aktif.</string>
     <string name="advanced_nuvio_focus_scroll">Gulir Fokus Nuvio</string>
@@ -798,6 +801,11 @@
     <string name="layout_modern_sidebar_sub">Aktifkan navigasi bilah sisi mengambang.</string>
     <string name="layout_modern_sidebar_blur">Blur Bilah Sisi Modern</string>
     <string name="layout_modern_sidebar_blur_sub">Aktifkan efek blur untuk permukaan bilah sisi modern.</string>
+    <string name="settings_nav_style_sidebar">Sidebar</string>
+    <string name="settings_nav_sidepanel_side_title">Posisi sidebar</string>
+    <string name="settings_nav_sidepanel_side_subtitle">Sisi tempat sidebar berada. Sidebar membesar saat di-hover dan menciut menjadi ikon saat kursor keluar dari bar.</string>
+    <string name="settings_nav_sidepanel_side_left">Kiri</string>
+    <string name="settings_nav_sidepanel_side_right">Kanan</string>
     <string name="layout_fullscreen_hero_backdrop">Latar Belakang Hero Layar Penuh</string>
     <string name="layout_fullscreen_hero_backdrop_sub">Perluas latar belakang hero untuk mengisi seluruh layar.</string>
     <string name="layout_classic_focus_gradient">Gradien Item Terfokus</string>
@@ -2711,4 +2719,23 @@
     <string name="autoplay_strategy_first_ready">Pilih yang tersedia dulu</string>
     <string name="settings_adaptive_streaming_player_title">Gunakan pemutar streaming untuk HLS &amp; DASH</string>
     <string name="settings_adaptive_streaming_player_sub">Gunakan pemutar bawaan browser, hls.js, atau dash.js. Matikan agar HLS dan DASH mengikuti mode pemutaran.</string>
+  <string name="mdblist_name">MDBList</string>
+  <string name="rating_rate">Beri rating</string>
+  <string name="rating_your_rating">Rating Anda</string>
+  <string name="rating_rate_episode">Beri rating episode</string>
+  <string name="rating_rated">Dinilai %1$s/10</string>
+  <string name="rating_value">%1$s dari 10</string>
+  <string name="rating_syncs_to">Ditampilkan dari %1$s · disimpan ke semua tracker terhubung</string>
+  <string name="rating_saved">Rating disimpan</string>
+  <string name="rating_removed">Rating dihapus</string>
+  <string name="rating_failed">Tidak dapat memperbarui rating di %1$s</string>
+  <string name="rating_remove">Hapus</string>
+  <string name="rating_provider_unknown">tracker terpilih</string>
+  <string name="tracking_ratings_title">Rating</string>
+  <string name="tracking_ratings_subtitle">Pilih layanan sumber rating; simpan ditulis ke semua tracker terhubung.</string>
+  <string name="tracking_ratings_dialog_subtitle">Pilih layanan sumber rating. Menyimpan rating akan mengirimnya ke semua tracker yang terhubung.</string>
+  <string name="tracking_ratings_off_description">Sembunyikan kontrol rating.</string>
+  <string name="tracking_ratings_trakt_description">Beri rating film, serial, dan episode.</string>
+  <string name="tracking_ratings_simkl_description">Beri rating film dan serial. Rating judul yang belum ada di daftar Simkl akan menambahkannya.</string>
+  <string name="tracking_ratings_mdblist_description">Beri rating film, serial, dan episode.</string>
 </resources>

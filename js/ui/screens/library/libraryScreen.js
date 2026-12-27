@@ -1,4 +1,5 @@
 import { Router } from "../../navigation/router.js";
+import { CalendarScreen } from "../calendar/calendarScreen.js";
 import {
   MediaConnectionsStore,
   hasConfiguredMediaServer
@@ -38,6 +39,7 @@ import {
   posterItemFromNode
 } from "../../components/posterOptionsMenu.js";
 import { isTitleItemWatched, renderTitleWatchedBadge } from "../../components/watchedTitleBadge.js";
+import { mediaServerCollectionRoute } from "../../components/mediaServerCollectionRoute.js";
 import {
   activateLegacySidebarAction,
   bindRootSidebarEvents,
@@ -96,6 +98,7 @@ import {
   listManageableBrowserOfflineDownloads,
   orderQueuedBrowserOfflineDownloads
 } from "../../../core/offline/browserOfflineDownloadQueueState.js";
+import { retryOfflineDownloadConversion } from "../../../core/offline/offlineDownloadConversion.js";
 
 const POSTER_HOLD_DELAY_MS = 650;
 const PICKER_MENU_EXIT_MS = 160;
@@ -408,6 +411,9 @@ export const LibraryScreen = {
     if (!this.container || Router.getCurrent() !== "library") {
       return;
     }
+    if (this.isCalendarView()) {
+      return;
+    }
     if (this.renderFrame) {
       return;
     }
@@ -421,6 +427,10 @@ export const LibraryScreen = {
   },
 
   handleControllerChange(state = null, change = null) {
+    if (this.isCalendarView()) {
+      this.pendingHydrationState = null;
+      return;
+    }
     const nextState = state || this.controller?.getState?.() || null;
     const canRefreshLibraryContent =
       nextState &&
@@ -522,6 +532,8 @@ export const LibraryScreen = {
       : null;
     this.downloadManagerView = Boolean(params?.downloadManager);
     this.downloadManagerJobs = [];
+    this.calendarView = false;
+    this.calendarViewMode = this.layoutPrefs?.calendarViewMode === "agenda" ? "agenda" : "month";
     this.offlineDownloadsUnsubscribe = null;
 
     this.render();
@@ -610,6 +622,9 @@ export const LibraryScreen = {
       if (this.isSidebarNode(target)) {
         return;
       }
+      if (target.closest?.(".library-calendar-host")) {
+        return;
+      }
       if (target.classList.contains("focusable")) {
         this.setFocusedNode(target);
       }
@@ -649,6 +664,32 @@ export const LibraryScreen = {
     return Platform.isBrowser() && this.downloadManagerView === true;
   },
 
+  isCalendarView() {
+    return Platform.isBrowser() && this.calendarView === true;
+  },
+
+  closeCalendarView() {
+    const active = this.isCalendarView();
+    this.calendarView = false;
+    CalendarScreen.unmountEmbedded?.();
+    return active;
+  },
+
+  syncEmbeddedCalendar() {
+    const host = this.container?.querySelector?.("#libraryCalendarHost") || null;
+    const mounted = Boolean(CalendarScreen.isEmbeddedMounted?.());
+    if (!this.isCalendarView()) {
+      if (mounted) CalendarScreen.unmountEmbedded?.();
+      return;
+    }
+    if (!host) return;
+    if (mounted) {
+      CalendarScreen.attachEmbeddedHost?.(host);
+    } else {
+      void CalendarScreen.mountEmbedded?.(host);
+    }
+  },
+
   hasManageableDownloads() {
     return this.downloadManagerJobs.length > 0;
   },
@@ -657,7 +698,12 @@ export const LibraryScreen = {
     if (!Platform.isBrowser() || !this.container) return;
     const jobs = await listOfflineDownloads().catch(() => []);
     if (!this.container || Router.getCurrent() !== "library") return;
-    this.downloadManagerJobs = listManageableBrowserOfflineDownloads(jobs);
+    const conversionJobs = jobs.filter(
+      (job) =>
+        job.status === "completed" &&
+        ["pending", "processing", "failed"].includes(String(job.offlineConversionStatus || ""))
+    );
+    this.downloadManagerJobs = [...listManageableBrowserOfflineDownloads(jobs), ...conversionJobs];
     void this.refreshDownloadedLibrary();
   },
 
@@ -874,6 +920,16 @@ export const LibraryScreen = {
         </section>
       `;
     }
+    if (this.isCalendarView()) {
+      return `
+        <section class="library-picker-groups library-saved-picker-groups" id="libraryPickerGroupsMount">
+          <div class="library-picker-row library-saved-picker-row library-primary-filter-row is-calendar-only${toolbarClass}">
+            ${this.renderCalendarViewSwitcher()}
+            ${this.renderCalendarButton()}
+          </div>
+        </section>
+      `;
+    }
     if (this.isDownloadedView()) {
       return `
         <section class="library-picker-groups library-downloaded-picker-groups" id="libraryPickerGroupsMount">
@@ -1072,6 +1128,7 @@ export const LibraryScreen = {
                     aria-label="${escapeHtml(t("library_filter_toggle", {}, "Filters"))}">
               ${iconSvg(LIBRARY_FILTER_ICON, "library-filter-toggle-icon")}
             </button>
+            ${this.renderCalendarButton()}
           </div>
           ${
             expanded
@@ -1103,6 +1160,29 @@ export const LibraryScreen = {
     `;
   },
 
+  renderCalendarViewSwitcher() {
+    const mode = this.calendarViewMode === "agenda" ? "agenda" : "month";
+    return CalendarScreen.renderViewSwitcher?.(mode) || "";
+  },
+
+  renderCalendarButton() {
+    if (!Platform.isBrowser() || this.layoutPrefs?.hideCalendar) return "";
+    const active = this.isCalendarView();
+    const label = active
+      ? t("library_calendar_back", {}, "Back to saved")
+      : t("nav_calendar", {}, "Calendar");
+    return `
+      <button class="library-calendar-button library-toolbar-icon focusable${active ? " is-active" : ""}"
+              type="button"
+              data-action="selectCalendarLibraryView"
+              data-view-mode="calendar"
+              aria-pressed="${active ? "true" : "false"}"
+              aria-label="${escapeHtml(label)}">
+        <span class="material-icons" aria-hidden="true">${active ? "arrow_back" : "calendar_month"}</span>
+      </button>
+    `;
+  },
+
   renderPresentationToggle(state) {
     if (state.sourceMode !== "simkl") return "";
     return `
@@ -1128,6 +1208,9 @@ export const LibraryScreen = {
   renderLibraryContentArea(state) {
     if (this.isDownloadManagerView()) {
       return `<div id="libraryContentAreaMount">${this.renderDownloadManagerContent()}</div>`;
+    }
+    if (this.isCalendarView()) {
+      return `<div id="libraryContentAreaMount" class="library-calendar-view"><div id="libraryCalendarHost" class="library-calendar-host"></div></div>`;
     }
     if (this.isDownloadedView()) {
       return `<div id="libraryContentAreaMount">${this.renderDownloadedLibraryContent()}</div>`;
@@ -1193,6 +1276,9 @@ export const LibraryScreen = {
   // Typing must not cost the caret, so only the grid and the count are
   // rewritten -- never the field itself.
   refreshLibraryContentAndCount() {
+    if (this.isCalendarView()) {
+      return;
+    }
     const state = this.controller?.getState?.();
     if (!state || !this.container) {
       return;
@@ -1313,6 +1399,21 @@ export const LibraryScreen = {
       ["Downloading", jobs.filter((job) => job.status === "downloading")],
       ["Queued", queued],
       [
+        "Converting",
+        jobs.filter(
+          (job) =>
+            job.status === "completed" &&
+            ["pending", "processing"].includes(String(job.offlineConversionStatus || ""))
+        )
+      ],
+      [
+        "Conversion failed",
+        jobs.filter(
+          (job) =>
+            job.status === "completed" && String(job.offlineConversionStatus || "") === "failed"
+        )
+      ],
+      [
         "Paused / Interrupted",
         jobs.filter((job) => ["paused", "interrupted"].includes(job.status))
       ],
@@ -1342,6 +1443,10 @@ export const LibraryScreen = {
     const action = (name, icon, label) =>
       `<button class="library-download-manager-action focusable" data-action="${name}" data-download-id="${escapeHtml(download.downloadId)}" aria-label="${label}" title="${label}"><span class="material-icons" aria-hidden="true">${icon}</span></button>`;
     const status = String(download.status || "");
+    const conversionStatus = String(download.offlineConversionStatus || "");
+    const converting =
+      status === "completed" && ["pending", "processing"].includes(conversionStatus);
+    const conversionFailed = status === "completed" && conversionStatus === "failed";
     let actions = "";
     if (status === "downloading")
       actions =
@@ -1361,9 +1466,10 @@ export const LibraryScreen = {
           status === "failed" ? "refresh" : "play_arrow",
           status === "failed" ? "Retry" : "Resume"
         ) + action("cancelOfflineDownload", "delete", "Delete partial download");
+    if (conversionFailed) actions = action("retryOfflineConversion", "refresh", "Retry conversion");
     return `<article class="library-download-manager-card">
       ${download.poster ? `<img class="library-download-manager-poster" src="${escapeHtml(download.poster)}" alt="" />` : `<div class="library-download-manager-poster library-download-manager-poster-placeholder" aria-hidden="true"><span class="material-icons">download</span></div>`}
-      <div class="library-download-manager-copy"><strong>${escapeHtml(title)}</strong>${episode ? `<span>${escapeHtml(episode)}</span>` : ""}${source ? `<span>${escapeHtml(source)}</span>` : ""}${status === "queued" ? `<span>Queued #${queuePosition}</span>` : `<span>${escapeHtml(status)}${total ? ` · ${formatOfflineBytes(current)} / ${formatOfflineBytes(total)} (${progress}%)` : ""}</span>`}${status === "downloading" ? `<div class="library-download-manager-progress" aria-label="${progress}% downloaded"><i style="width:${progress}%"></i></div>` : ""}${download.error ? `<small>${escapeHtml(download.error)}</small>` : ""}</div>
+      <div class="library-download-manager-copy"><strong>${escapeHtml(title)}</strong>${episode ? `<span>${escapeHtml(episode)}</span>` : ""}${source ? `<span>${escapeHtml(source)}</span>` : ""}${status === "queued" ? `<span>Queued #${queuePosition}</span>` : `<span>${escapeHtml(converting ? "Converting for this device" : conversionFailed ? "Conversion failed · original kept" : status)}${!converting && !conversionFailed && total ? ` · ${formatOfflineBytes(current)} / ${formatOfflineBytes(total)} (${progress}%)` : ""}</span>`}${status === "downloading" ? `<div class="library-download-manager-progress" aria-label="${progress}% downloaded"><i style="width:${progress}%"></i></div>` : ""}${conversionFailed && download.offlineConversionError ? `<small>${escapeHtml(download.offlineConversionError)}</small>` : download.error ? `<small>${escapeHtml(download.error)}</small>` : ""}</div>
       <div class="library-download-manager-actions">${actions}</div>
     </article>`;
   },
@@ -1589,6 +1695,9 @@ export const LibraryScreen = {
   },
 
   updateRenderedLibraryContent(state, { preservePickerRow = true } = {}) {
+    if (this.isCalendarView()) {
+      return;
+    }
     if (!this.container || !this.container.querySelector(".library-shell")) {
       this.requestRender();
       return;
@@ -1996,7 +2105,11 @@ export const LibraryScreen = {
     // Poster geometry lives in CSS (.library-shell). It used to be written here
     // as an inline custom property, which no stylesheet can override, so a
     // responsive breakpoint could never retune it.
-    if ((state.isLoading || state.isSyncing) && !this.isDownloadedView()) {
+    if (
+      (state.isLoading || state.isSyncing) &&
+      !this.isDownloadedView() &&
+      !this.isCalendarView()
+    ) {
       this.renderLoading();
       ScreenUtils.indexFocusables(this.container);
       if (!this.layoutPrefs?.modernSidebar) {
@@ -2013,8 +2126,8 @@ export const LibraryScreen = {
             ? renderDesktopNavigation({ selectedRoute: "library", profile: this.sidebarProfile })
             : this.renderSidebar()
         }
-        <main class="home-main library-main">
-          <section class="library-page">
+        <main class="home-main library-main${this.isCalendarView() ? " is-calendar-view" : ""}">
+          <section class="library-page${this.isCalendarView() ? " is-calendar-view" : ""}">
             <header class="library-page-header page-heading" data-page-heading>
               <div class="library-page-heading">
                 <h1 class="library-page-title page-heading-title">${escapeHtml(t("library_title", {}, "Library"))}</h1>
@@ -2027,7 +2140,9 @@ export const LibraryScreen = {
             </div>
             ${this.renderPickerGroups(state)}
             ${
-              libraryUsesInlineSearch() || state.viewMode === LIBRARY_VIEW_MODE.SERVERS
+              libraryUsesInlineSearch() ||
+              state.viewMode === LIBRARY_VIEW_MODE.SERVERS ||
+              this.isCalendarView()
                 ? ""
                 : this.renderLibrarySearchField(state)
             }
@@ -2043,6 +2158,7 @@ export const LibraryScreen = {
     `;
     this.libraryRouteEnterPending = false;
 
+    this.syncEmbeddedCalendar();
     this.buildGridRows();
     ScreenUtils.indexFocusables(this.container);
     if (useDesktopNavigation) {
@@ -2144,6 +2260,11 @@ export const LibraryScreen = {
     if (!this.posterOptionsController) {
       this.posterOptionsController = new PosterOptionsDialogController({
         onDetails: (target) => {
+          const serverCollection = mediaServerCollectionRoute(target);
+          if (serverCollection) {
+            Router.navigate("folderDetail", serverCollection);
+            return;
+          }
           Router.navigate("detail", {
             itemId: target.id,
             itemType: target.type || "movie",
@@ -3037,6 +3158,29 @@ export const LibraryScreen = {
       }
       return;
     }
+    if (action === "selectCalendarLibraryView") {
+      if (this.isCalendarView()) {
+        this.closeCalendarView();
+      } else {
+        this.calendarView = true;
+        this.calendarViewMode =
+          LayoutPreferences.get().calendarViewMode === "agenda" ? "agenda" : "month";
+        this.downloadedView = false;
+        this.downloadManagerView = false;
+      }
+      this.downloadedPickerOpen = false;
+      this.controller.closePicker();
+      this.render();
+      return;
+    }
+    if (action === "setCalendarView" && this.isCalendarView()) {
+      const mode = node.dataset.viewMode === "agenda" ? "agenda" : "month";
+      this.calendarViewMode = mode;
+      CalendarScreen.setEmbeddedViewMode?.(mode);
+      this.layoutPrefs = LayoutPreferences.get();
+      this.render();
+      return;
+    }
     if (action === "togglePicker") {
       const picker = String(node.dataset.picker || "");
       const state = this.controller.getState();
@@ -3090,6 +3234,7 @@ export const LibraryScreen = {
       return;
     }
     if (action === "selectLibraryViewMode") {
+      this.closeCalendarView();
       this.downloadedView = false;
       this.downloadManagerView = false;
       this.downloadedPickerOpen = false;
@@ -3097,6 +3242,7 @@ export const LibraryScreen = {
       return;
     }
     if (action === "selectDownloadedLibraryView") {
+      this.closeCalendarView();
       this.downloadedView = true;
       this.downloadManagerView = false;
       this.downloadedPickerOpen = false;
@@ -3110,6 +3256,7 @@ export const LibraryScreen = {
       // is the way back: the Downloaded tab stays lit while the manager is
       // open, so pressing it reads as a no-op.
       const toManager = !this.isDownloadManagerView();
+      this.closeCalendarView();
       this.downloadManagerView = toManager;
       this.downloadedView = !toManager;
       this.downloadedPickerOpen = false;
@@ -3119,7 +3266,12 @@ export const LibraryScreen = {
     }
     if (
       action.startsWith("moveOfflineDownload") ||
-      ["pauseOfflineDownload", "resumeOfflineDownload", "cancelOfflineDownload"].includes(action)
+      [
+        "pauseOfflineDownload",
+        "resumeOfflineDownload",
+        "cancelOfflineDownload",
+        "retryOfflineConversion"
+      ].includes(action)
     ) {
       const downloadId = String(node.dataset.downloadId || "");
       if (!downloadId) return;
@@ -3130,7 +3282,8 @@ export const LibraryScreen = {
         moveOfflineDownloadBottom: moveBrowserOfflineDownloadToBottom,
         pauseOfflineDownload: pauseQueuedBrowserOfflineDownload,
         resumeOfflineDownload: resumeQueuedBrowserOfflineDownload,
-        cancelOfflineDownload: cancelQueuedBrowserOfflineDownload
+        cancelOfflineDownload: cancelQueuedBrowserOfflineDownload,
+        retryOfflineConversion: retryOfflineDownloadConversion
       };
       await operations[action]?.(downloadId);
       await this.refreshOfflineLibraryViews();
@@ -3290,6 +3443,9 @@ export const LibraryScreen = {
 
   async onKeyDown(event) {
     if (Platform.isBrowser() && event?.target?.closest?.(".desktop-navigation")) {
+      return;
+    }
+    if (event?.target?.closest?.(".library-calendar-host")) {
       return;
     }
     if (Environment.isBackEvent(event)) {
@@ -3473,9 +3629,13 @@ export const LibraryScreen = {
     void Promise.resolve(this.controller.reload({ preserveOverlay: true })).catch((error) => {
       console.warn("Library refresh on reveal failed", error);
     });
+    if (this.isCalendarView()) {
+      CalendarScreen.onEmbeddedRouteRevealed?.({ previousRoute });
+    }
   },
 
   cleanup() {
+    this.closeCalendarView();
     this.unsubscribeMediaServerChanges?.();
     this.unsubscribeMediaServerChanges = null;
     this.pageHeadingCollapseCleanup?.();

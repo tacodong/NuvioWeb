@@ -1857,10 +1857,12 @@ export const PlayerController = {
       forceEngine = null,
       streamIdentity = null,
       offlinePlayback = false,
+      offlineFile = null,
       playbackPlan = null,
       decodePlayback = null,
       cloudSessionToken = null,
-      onSubtitleCues = null
+      onSubtitleCues = null,
+      onSubtitleAssScript = null
     } = {}
   ) {
     if (!this.video) return;
@@ -1949,6 +1951,9 @@ export const PlayerController = {
         },
         onCues: (cues) => {
           if (active()) onSubtitleCues?.(cues);
+        },
+        onAssScript: (script) => {
+          if (active()) onSubtitleAssScript?.(script);
         }
       });
       this.clientRemux = runtime;
@@ -1979,6 +1984,7 @@ export const PlayerController = {
         adaptiveKind: playbackPlan.adaptiveKind,
         transcode:
           playbackPlan.method === "audio-transcode" ? "audio" : playbackPlan.method === "transcode",
+        sourceFile: offlineFile,
         canResolveSource: (sourceUrl) =>
           Boolean(
             clientMediaUrlResolver.cached(sourceUrl) || clientMediaUrlResolver.canUseHost(sourceUrl)
@@ -2003,6 +2009,11 @@ export const PlayerController = {
           onSubtitleCues &&
           ((cues) => {
             if (this.isPlaybackRequestActive(playToken, requestedUrl)) onSubtitleCues(cues);
+          }),
+        onAssScript:
+          onSubtitleAssScript &&
+          ((script) => {
+            if (this.isPlaybackRequestActive(playToken, requestedUrl)) onSubtitleAssScript(script);
           }),
         onStatus: () => {
           if (this.isPlaybackRequestActive(playToken, requestedUrl))

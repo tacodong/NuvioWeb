@@ -1,4 +1,5 @@
 const CACHE_NAME = "nuvio-app-shell-__NUVIO_APP_VERSION__";
+const OFFLINE_RUNTIME_CACHE_PREFIX = "nuvio-offline-runtime-";
 const LOCALE_ASSETS = __NUVIO_LOCALE_ASSETS__;
 const APP_SHELL = [
   "./",
@@ -14,9 +15,13 @@ const APP_SHELL = [
   "./css/desktop.css",
   "./css/browser-settings.css",
   "./css/browser-hero.css",
+  "./css/browser-player.css",
   "./manifest.webmanifest",
   "./assets/brand/nuvio-favicon.png",
   "./assets/brand/app_logo_wordmark.png",
+  "./assets/brand/launch_symbol.png",
+  "./assets/brand/splash.json",
+  "./assets/libs/lottie_light.min.js",
   "./assets/brand/pwa-apple-touch-icon-180.png",
   "./assets/brand/pwa-icon-192.png",
   "./assets/brand/pwa-icon-512.png",
@@ -148,6 +153,61 @@ self.addEventListener("notificationclick", (event) => {
   })());
 });
 
+// Safari only plays a media element it can seek with byte ranges, and a
+// cached response to a Range request has to be cut down to that range. The
+// install list already holds the complete file, so serve slices of it.
+function parseByteRange(rangeHeader, totalBytes) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHeader || "").trim());
+  if (!match || (!match[1] && !match[2])) return null;
+  let start;
+  let end;
+  if (!match[1]) {
+    const suffixLength = Number(match[2]);
+    if (!Number.isFinite(suffixLength) || suffixLength <= 0) return null;
+    start = Math.max(totalBytes - suffixLength, 0);
+    end = totalBytes - 1;
+  } else {
+    start = Number(match[1]);
+    end = match[2] ? Number(match[2]) : totalBytes - 1;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start > end) return null;
+    end = Math.min(end, totalBytes - 1);
+  }
+  if (totalBytes <= 0 || start >= totalBytes) return { unsatisfiable: true };
+  return { start, end };
+}
+
+async function cachedRangeResponse(response, rangeHeader) {
+  const body = await response.arrayBuffer();
+  const range = parseByteRange(rangeHeader, body.byteLength);
+  if (!range) {
+    return new Response(body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers
+    });
+  }
+  if (range.unsatisfiable) {
+    return new Response(null, {
+      status: 416,
+      headers: {
+        "Accept-Ranges": "bytes",
+        "Content-Range": `bytes */${body.byteLength}`
+      }
+    });
+  }
+  const headers = new Headers();
+  const contentType = response.headers.get("Content-Type");
+  if (contentType) headers.set("Content-Type", contentType);
+  headers.set("Accept-Ranges", "bytes");
+  headers.set("Content-Range", `bytes ${range.start}-${range.end}/${body.byteLength}`);
+  headers.set("Content-Length", String(range.end - range.start + 1));
+  return new Response(body.slice(range.start, range.end + 1), {
+    status: 206,
+    statusText: "Partial Content",
+    headers
+  });
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
@@ -180,16 +240,34 @@ self.addEventListener("fetch", (event) => {
     );
     return;
   }
+  // The lazy remux/decode runtime is not in APP_SHELL. When an offline download
+  // exists, the page caches its versioned files in this separate cache; serve
+  // them offline and keep any online misses for the next run.
+  const runtimeMatch = /^\/assets\/libs\/remux\/([a-z0-9-]+)\//.exec(url.pathname);
+  if (runtimeMatch) {
+    const runtimeCache = `${OFFLINE_RUNTIME_CACHE_PREFIX}${runtimeMatch[1]}`;
+    event.respondWith(
+      caches.open(runtimeCache).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        const response = await fetch(request);
+        if (response.ok) await cache.put(request, response.clone());
+        return response;
+      })
+    );
+    return;
+  }
   if (request.mode === "navigate") {
     event.respondWith(fetch(request).catch(() => caches.match("./index.html")));
     return;
   }
   if (!APP_SHELL.some((entry) => url.pathname.endsWith(entry.replace(/^\.\//, "")))) return;
+  const rangeHeader = request.headers.get("Range");
   event.respondWith(
     caches.match(request, { ignoreSearch: true }).then((cached) => {
-      if (cached) return cached;
+      if (cached) return rangeHeader ? cachedRangeResponse(cached, rangeHeader) : cached;
       return fetch(request).then((response) => {
-        if (response.ok) {
+        if (response.ok && !rangeHeader) {
           void caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone()));
         }
         return response;

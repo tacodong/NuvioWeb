@@ -106,12 +106,19 @@ const hostResolveEnabled = /^(1|true)$/i.test(
     process.env.MEDIA_URL_HOST_RESOLVE_ENABLED ?? deploymentEnv.MEDIA_URL_HOST_RESOLVE_ENABLED ?? ""
   ).trim()
 );
+const downloadRelayEnabled = /^(1|true)$/i.test(
+  String(
+    process.env.OFFLINE_DOWNLOAD_RELAY_ENABLED ?? deploymentEnv.OFFLINE_DOWNLOAD_RELAY_ENABLED ?? ""
+  ).trim()
+);
+const sessionBackend = {
+  supabaseUrl: process.env.NUVIO_SUPABASE_URL || deploymentEnv.NUVIO_SUPABASE_URL,
+  anonKey: process.env.NUVIO_SUPABASE_ANON_KEY || deploymentEnv.NUVIO_SUPABASE_ANON_KEY
+};
 const debridApiBridgeHandler = createDebridApiBridgeHandler({
   addonResolveEnabled: hostResolveEnabled,
-  pluginRelay: {
-    supabaseUrl: process.env.NUVIO_SUPABASE_URL || deploymentEnv.NUVIO_SUPABASE_URL,
-    anonKey: process.env.NUVIO_SUPABASE_ANON_KEY || deploymentEnv.NUVIO_SUPABASE_ANON_KEY
-  }
+  pluginRelay: sessionBackend,
+  downloadRelay: { ...sessionBackend, enabled: downloadRelayEnabled }
 });
 const externalReturnHandler = createExternalReturnHandler();
 // The third bridge, mounted like the other two. It was the only one missing,
@@ -213,6 +220,29 @@ const mimeTypes = {
 
 function getContentType(filePath) {
   return mimeTypes[path.extname(filePath).toLowerCase()] || "application/octet-stream";
+}
+
+// Safari's media stack only plays video from a server that honors byte-range
+// requests. The preview server has to answer those itself; a whole-file 200 is
+// not enough there.
+function parseByteRange(rangeHeader, totalBytes) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHeader || "").trim());
+  if (!match || (!match[1] && !match[2])) return null;
+  let start;
+  let end;
+  if (!match[1]) {
+    const suffixLength = Number(match[2]);
+    if (!Number.isFinite(suffixLength) || suffixLength <= 0) return null;
+    start = Math.max(totalBytes - suffixLength, 0);
+    end = totalBytes - 1;
+  } else {
+    start = Number(match[1]);
+    end = match[2] ? Number(match[2]) : totalBytes - 1;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start > end) return null;
+    end = Math.min(end, totalBytes - 1);
+  }
+  if (totalBytes <= 0 || start >= totalBytes) return { unsatisfiable: true };
+  return { start, end };
 }
 
 function getLanUrls() {
@@ -482,6 +512,7 @@ const server = http.createServer(async (request, response) => {
         )
       };
       resolved.MEDIA_URL_HOST_RESOLVE_ENABLED = String(hostResolveEnabled);
+      resolved.OFFLINE_DOWNLOAD_RELAY_ENABLED = String(downloadRelayEnabled);
       resolved.PROBE_CLIENT_CONCURRENCY = String(
         normalizeClientProbeConcurrency(
           process.env.PROBE_CLIENT_CONCURRENCY ?? env.PROBE_CLIENT_CONCURRENCY
@@ -559,9 +590,37 @@ const server = http.createServer(async (request, response) => {
     }
 
     const fileContents = await readFile(filePath);
+    const rangeHeader = request.headers.range;
+    if (rangeHeader) {
+      const range = parseByteRange(rangeHeader, fileContents.byteLength);
+      if (range?.unsatisfiable) {
+        response.writeHead(416, {
+          "Cache-Control": "no-store",
+          "Content-Type": "text/plain; charset=utf-8",
+          "Accept-Ranges": "bytes",
+          "Content-Range": `bytes */${fileContents.byteLength}`
+        });
+        response.end("Range not satisfiable");
+        return;
+      }
+      if (range) {
+        const chunk = fileContents.subarray(range.start, range.end + 1);
+        response.writeHead(206, {
+          "Cache-Control": "no-store",
+          "Content-Type": getContentType(filePath),
+          "Accept-Ranges": "bytes",
+          "Content-Range": `bytes ${range.start}-${range.end}/${fileContents.byteLength}`,
+          "Content-Length": String(chunk.byteLength)
+        });
+        response.end(chunk);
+        return;
+      }
+    }
     response.writeHead(200, {
       "Cache-Control": "no-store",
-      "Content-Type": getContentType(filePath)
+      "Content-Type": getContentType(filePath),
+      "Accept-Ranges": "bytes",
+      "Content-Length": String(fileContents.byteLength)
     });
     response.end(fileContents);
   } catch (error) {

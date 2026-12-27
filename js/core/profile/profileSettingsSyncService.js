@@ -18,6 +18,7 @@ import { TmdbSettingsStore } from "../../data/local/tmdbSettingsStore.js";
 import { MdbListSettingsStore } from "../../data/local/mdbListSettingsStore.js";
 import {
   TraktSettingsStore,
+  normalizeRatingSource,
   normalizeTraktContinueWatchingDaysCap
 } from "../../data/local/traktSettingsStore.js";
 import { AnimeSkipSettingsStore } from "../../data/local/animeSkipSettingsStore.js";
@@ -822,6 +823,8 @@ const FEATURE_ADAPTERS = {
         show_full_release_date: layout.showFullReleaseDate !== false,
         blur_unwatched_episodes: Boolean(layout.blurUnwatchedEpisodes),
         hide_unreleased_content: Boolean(layout.hideUnreleasedContent),
+        hide_calendar: Boolean(layout.hideCalendar),
+        calendar_view_mode: layout.calendarViewMode === "agenda" ? "AGENDA" : "MONTH",
         use_episode_thumbnails_in_cw: layout.useEpisodeThumbnailsInCw !== false,
         blur_continue_watching_next_up: Boolean(layout.blurContinueWatchingNextUp),
         show_unaired_next_up: layout.showUnairedNextUp !== false,
@@ -858,6 +861,7 @@ const FEATURE_ADAPTERS = {
         "detail_page_trailer_button_enabled",
         "blur_unwatched_episodes",
         "hide_unreleased_content",
+        "hide_calendar",
         "use_episode_thumbnails_in_cw",
         "blur_continue_watching_next_up",
         "show_unaired_next_up",
@@ -887,6 +891,10 @@ const FEATURE_ADAPTERS = {
         projected.discover_location = normalizeDiscoverLocationForAndroid(
           raw.search_discover_enabled === false ? "OFF" : "IN_SEARCH"
         );
+      }
+      if (stringOrNull(raw.calendar_view_mode)) {
+        projected.calendar_view_mode =
+          String(raw.calendar_view_mode).trim().toUpperCase() === "AGENDA" ? "AGENDA" : "MONTH";
       }
       if (stringOrNull(raw.focused_poster_backdrop_trailer_playback_target)) {
         projected.focused_poster_backdrop_trailer_playback_target =
@@ -1050,6 +1058,13 @@ const FEATURE_ADAPTERS = {
       }
       if (booleanOrNull(raw.hide_unreleased_content) != null) {
         partial.hideUnreleasedContent = Boolean(raw.hide_unreleased_content);
+      }
+      if (booleanOrNull(raw.hide_calendar) != null) {
+        partial.hideCalendar = Boolean(raw.hide_calendar);
+      }
+      if (stringOrNull(raw.calendar_view_mode)) {
+        partial.calendarViewMode =
+          String(raw.calendar_view_mode).trim().toUpperCase() === "AGENDA" ? "agenda" : "month";
       }
       if (booleanOrNull(raw.use_episode_thumbnails_in_cw) != null) {
         partial.useEpisodeThumbnailsInCw = Boolean(raw.use_episode_thumbnails_in_cw);
@@ -1797,7 +1812,9 @@ const FEATURE_ADAPTERS = {
           settings.watchProgressSource
         ),
         simkl_anime_id_preference: String(settings.simklAnimeIdPreference || "imdb").toUpperCase(),
-        more_like_this_source: String(settings.moreLikeThisSource || "trakt").toUpperCase()
+        more_like_this_source: String(settings.moreLikeThisSource || "trakt").toUpperCase(),
+        // Android stores rating_source only while a source is chosen.
+        ...(settings.ratingSource ? { rating_source: settings.ratingSource } : {})
       };
     },
     project(rawFeature = {}) {
@@ -1824,6 +1841,9 @@ const FEATURE_ADAPTERS = {
       }
       if (stringOrNull(raw.more_like_this_source)) {
         projected.more_like_this_source = String(raw.more_like_this_source).toUpperCase();
+      }
+      if (normalizeRatingSource(raw.rating_source)) {
+        projected.rating_source = normalizeRatingSource(raw.rating_source);
       }
       return projected;
     },
@@ -1855,6 +1875,10 @@ const FEATURE_ADAPTERS = {
       }
       if (stringOrNull(raw.more_like_this_source)) {
         partial.moreLikeThisSource = String(raw.more_like_this_source).toLowerCase();
+      }
+      // Android writes the whole feature: no rating_source means the rating controls are off.
+      if (Object.keys(raw).length) {
+        partial.ratingSource = normalizeRatingSource(raw.rating_source);
       }
       if (!Object.keys(partial).length) {
         return false;

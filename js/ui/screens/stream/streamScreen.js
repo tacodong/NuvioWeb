@@ -14,7 +14,9 @@ import {
   startAutoplayDiscovery
 } from "../../../core/streams/autoplayDiscovery.js";
 import { BrowserOfflineDownloadOptions } from "../../components/browserOfflineDownloadOptions.js";
+import { resolveMediaMimeType } from "../../../core/offline/offlineMediaType.js";
 import { filterFilenameStreams } from "../../../core/streams/filenameStreamPolicy.js";
+import { groupStreamsBySource } from "../../../core/streams/streamSourceGroups.js";
 import { renderFilenamePlaybackBadge } from "../../components/filenamePlaybackBadge.js";
 import { PartyRepository } from "../../../core/party/partyRepository.js";
 import {
@@ -182,37 +184,6 @@ function escapeHtml(value = "") {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
-}
-
-function guessMimeTypeFromUrl(url = "") {
-  const value = String(url || "")
-    .trim()
-    .toLowerCase();
-  if (!value) {
-    return null;
-  }
-  const extensionMatch = value.match(
-    /\.(m3u8|mpd|mp4|m4v|mov|mkv|webm|ts|m2ts|mp3|aac|flac)(?=($|[/?#&]))/i
-  );
-  if (!extensionMatch) {
-    return null;
-  }
-  const extension = String(extensionMatch[1] || "").toLowerCase();
-  const mimeMap = {
-    aac: "audio/aac",
-    flac: "audio/flac",
-    m2ts: "video/mp2t",
-    m3u8: "application/vnd.apple.mpegurl",
-    m4v: "video/mp4",
-    mkv: "video/x-matroska",
-    mov: "video/quicktime",
-    mp3: "audio/mpeg",
-    mp4: "video/mp4",
-    mpd: "application/dash+xml",
-    ts: "video/mp2t",
-    webm: "video/webm"
-  };
-  return mimeMap[extension] || null;
 }
 
 function getDpadDirection(event) {
@@ -1409,7 +1380,8 @@ export const StreamScreen = {
             initialIndex = prefIdx;
           }
         }
-        const rowIndex = clamp(initialIndex, 0, this.streams.length - 1);
+        const focusStream = visibleStreams[initialIndex] || visibleStreams[0] || null;
+        const rowIndex = focusStream ? this.getStreamCardRowIndex(focusStream, visibleStreams) : 0;
         this.focusState = {
           zone: "card",
           index: clamp(initialIndex, 0, maxCardIndex),
@@ -1685,7 +1657,12 @@ export const StreamScreen = {
     const visible = this.getFilteredStreams();
     const idx = visible.findIndex((entry) => String(entry?.id || "") === String(stream.id || ""));
     if (idx >= 0) {
-      this.focusState = { zone: "card", index: idx, row: idx, action: "play" };
+      this.focusState = {
+        zone: "card",
+        index: idx,
+        row: this.getStreamCardRowIndex(visible[idx], visible),
+        action: "play"
+      };
     }
     const total = Math.max(0, Math.trunc(Number(seconds) || 0));
     if (total <= 0) {
@@ -1870,10 +1847,13 @@ export const StreamScreen = {
     const targetFilter = String(nextFilter || "all");
     this.addonFilter = targetFilter;
     const filtered = this.getFilteredStreams(targetFilter);
-    if (preferredZone === "card" && filtered.length) {
+    const lastUsedStream = this.getLastUsedStreamCard();
+    const normalCount = filtered.filter((stream) => stream !== lastUsedStream).length;
+    const totalCardRows = this.getTopSectionRowCount() + normalCount;
+    if (preferredZone === "card" && totalCardRows) {
       this.focusState = {
         zone: "card",
-        row: clamp(preferredIndex, 0, filtered.length - 1),
+        row: clamp(preferredIndex, 0, totalCardRows - 1),
         action: "play"
       };
     } else {
@@ -2157,34 +2137,23 @@ export const StreamScreen = {
 
   resolveStreamMimeType(stream = {}, fallbackUrl = "") {
     const raw = stream?.raw || stream || {};
-    const candidates = [
-      stream?.mimeType,
-      raw?.mimeType,
-      stream?.sourceType,
-      raw?.sourceType,
-      raw?.type,
-      raw?.source
-    ]
-      .map((value) => String(value || "").trim())
-      .filter(Boolean);
-    const explicit = candidates.find((value) => value.includes("/"));
-    if (explicit) {
-      return explicit;
-    }
-    const alias = String(candidates[0] || "").toLowerCase();
-    const aliasMap = {
-      dash: "application/dash+xml",
-      hls: "application/vnd.apple.mpegurl",
-      m3u8: "application/vnd.apple.mpegurl",
-      m4v: "video/mp4",
-      mkv: "video/x-matroska",
-      mov: "video/quicktime",
-      mp4: "video/mp4",
-      mpd: "application/dash+xml",
-      ts: "video/mp2t",
-      webm: "video/webm"
-    };
-    return aliasMap[alias] || guessMimeTypeFromUrl(fallbackUrl) || "video/mp4";
+    return resolveMediaMimeType({
+      declared: [
+        stream?.mimeType,
+        raw?.mimeType,
+        stream?.sourceType,
+        raw?.sourceType,
+        raw?.type,
+        raw?.source
+      ],
+      filename:
+        stream?.behaviorHints?.filename ||
+        raw?.behaviorHints?.filename ||
+        stream?.filename ||
+        raw?.filename ||
+        "",
+      url: fallbackUrl || stream?.url || stream?.externalUrl || raw?.url || raw?.externalUrl || ""
+    });
   },
 
   getAddonFilterLabel(name) {
@@ -2203,6 +2172,66 @@ export const StreamScreen = {
   // the one Library and Discover already use, rather than a native select whose
   // panel is drawn by the operating system and cannot be styled to match
   // anything around it.
+  renderStreamListCards(
+    streams = [],
+    streamBadgesEnabled = true,
+    badgeSettings = null,
+    rowOffset = 0
+  ) {
+    const card = (stream, index) =>
+      this.renderStreamCard(stream, index + rowOffset, streamBadgesEnabled, badgeSettings, false);
+    if (this.addonFilter !== "all") {
+      return streams.map((stream, index) => card(stream, index)).join("");
+    }
+    const indexByStream = new Map(streams.map((stream, index) => [stream, index]));
+    return groupStreamsBySource(streams)
+      .map((group) => {
+        const label = this.getStreamSourceGroupLabel(group);
+        const heading = label
+          ? `<div class="stream-route-group" role="presentation"><span class="stream-route-group-label">${escapeHtml(label)}</span></div>`
+          : "";
+        return (
+          heading + group.streams.map((stream) => card(stream, indexByStream.get(stream))).join("")
+        );
+      })
+      .join("");
+  },
+  getLastUsedStreamEntry() {
+    return StreamPreferencesStore.getEntry(
+      this.params?.itemId,
+      this.params?.videoId || this.params?.itemId
+    );
+  },
+  isLastUsedStream(stream, saved = this.getLastUsedStreamEntry()) {
+    if (!stream || !saved) {
+      return false;
+    }
+    if (matchesReusableStream(stream, saved)) {
+      return true;
+    }
+    const savedBingeGroup = String(saved.bingeGroup || "").trim();
+    if (!savedBingeGroup || String(stream?.streamOrigin?.kind || "") !== "plugin") {
+      return false;
+    }
+    const streamBingeGroup = String(
+      stream?.behaviorHints?.bingeGroup || stream?.raw?.behaviorHints?.bingeGroup || ""
+    ).trim();
+    return Boolean(streamBingeGroup) && streamBingeGroup === savedBingeGroup;
+  },
+  getStreamSourceGroupLabel(group) {
+    const kind =
+      group?.kind === "plugin"
+        ? t("stream_group_plugin", {}, "Plugin")
+        : group?.kind === "mediaServer"
+          ? t("stream_group_media_server", {}, "Media server")
+          : group?.kind === "addon"
+            ? t("stream_group_addon", {}, "Addon")
+            : group?.kind === "party"
+              ? t("party_title", {}, "Watch party")
+              : t("stream_group_source", {}, "Source");
+    const name = String(group?.name || "").trim();
+    return name ? `${kind} · ${name}` : kind;
+  },
   renderAddonFilterPicker() {
     const options = this.getAddonFilterOptions();
     const selectedIndex = Math.max(
@@ -2221,6 +2250,30 @@ export const StreamScreen = {
       anchorAction: "toggleAddonPicker",
       optionAction: "selectAddonOption"
     });
+  },
+
+  // Opening or closing the source menu only redraws the picker itself. A full
+  // render rebuilt every source card behind it, so the menu appeared late and
+  // the list under it could move while it opened.
+  renderAddonFilterPickerInPlace(previousMarkup) {
+    const picker = this.container?.querySelector(".stream-route-filter-row > .library-picker");
+    if (!picker) {
+      return false;
+    }
+    const nextMarkup = this.renderAddonFilterPicker();
+    picker.outerHTML = nextMarkup;
+    // Keep the shell caches in step with the replaced control so later source
+    // updates still take the list-only path instead of rebuilding the screen.
+    if (previousMarkup && previousMarkup !== nextMarkup) {
+      for (const cacheKey of ["renderedMarkup", "renderedShellMarkup"]) {
+        const cached = this[cacheKey];
+        if (typeof cached === "string" && cached.includes(previousMarkup)) {
+          this[cacheKey] = cached.replace(previousMarkup, () => nextMarkup);
+        }
+      }
+    }
+    ScreenUtils.indexFocusables(this.container);
+    return true;
   },
   renderStreamRefreshAction() {
     const label = t("stream_refresh_sources", {}, "Refresh sources");
@@ -2285,8 +2338,15 @@ export const StreamScreen = {
         ? this.params?.runtime || this.params?.runtimeMinutes || 0
         : 0,
       sourceName: stream.addonName || "",
-      filename: stream.behaviorHints?.filename || stream.raw?.behaviorHints?.filename || "",
-      mimeType: this.resolveStreamMimeType(stream),
+      filename:
+        stream.behaviorHints?.filename ||
+        stream.raw?.behaviorHints?.filename ||
+        stream.filename ||
+        "",
+      mimeType: this.resolveStreamMimeType(
+        stream,
+        stream.url || stream.externalUrl || stream.raw?.url || stream.raw?.externalUrl || ""
+      ),
       stream
     };
   },
@@ -2530,14 +2590,146 @@ export const StreamScreen = {
     return `<div class="stream-route-offline-actions">${button("download", status === "failed" ? "↻" : "↓", status === "failed" ? "Retry Download" : "Download", "download")}</div>`;
   },
 
-  renderOfflineCopyRow(download = {}) {
-    const isMatched = this.streams.some(
+  getLastUsedStreamCard(streams = this.streams) {
+    const saved = this.getLastUsedStreamEntry();
+    if (!saved || !Array.isArray(streams)) {
+      return null;
+    }
+    return streams.find((stream) => this.isLastUsedStream(stream, saved)) || null;
+  },
+
+  getDownloadedStreamCards() {
+    if (!Platform.isBrowser() || !Array.isArray(this.offlineLocalCopies)) {
+      return [];
+    }
+    return [...this.offlineLocalCopies]
+      .filter((download) => download?.downloadId)
+      .sort((left, right) => Number(right.completedAt || 0) - Number(left.completedAt || 0))
+      .map((download) => ({
+        download,
+        stream: this.resolveDownloadedCardStream(download)
+      }));
+  },
+
+  resolveDownloadedCardStream(download = {}) {
+    if (download.streamCard && typeof download.streamCard === "object") {
+      return download.streamCard;
+    }
+    // Copies made before card snapshots were saved can still borrow the live
+    // source card; without one, show the saved download facts in the same card
+    // instead of the old generic offline row.
+    const matching = (this.streams || []).find(
       (stream) => this.getOfflineDownloadId(stream) === String(download.downloadId || "")
     );
-    if (isMatched) return "";
-    const quality = String(download.quality || download.filename || "Offline media");
-    const size = formatBytes(download.downloadedBytes || download.totalBytes) || "";
-    return `<div class="stream-route-card-row stream-route-offline-copy"><article class="stream-route-card stream-route-offline-card"><div class="stream-route-card-copy"><div class="stream-route-card-heading">OFFLINE COPY</div><div class="stream-route-card-quality">${escapeHtml([quality, size].filter(Boolean).join(" • "))}</div><div class="stream-route-card-line secondary">${escapeHtml(download.sourceName || "Downloaded")}</div></div><div class="stream-route-offline-actions">${this.renderOfflineButton("playOfflineCopy", "▶", "Play Offline", download.downloadId)}${this.renderOfflineSubtitleButton(download.downloadId, download.downloadId)}${this.renderOfflineButton("deleteOfflineCopy", "⌫", "Delete Offline", download.downloadId, "secondary")}</div></article></div>`;
+    if (matching) {
+      return matching;
+    }
+    const queued = download.queueRequest?.stream || {};
+    const hints = queued.behaviorHints || {};
+    return {
+      id: `offline-${download.downloadId || ""}`,
+      name: download.filename || download.title || "Offline media",
+      title: download.title || "",
+      addonId: queued.addonId || "",
+      addonName: download.sourceName || queued.addonName || "Offline",
+      quality: download.quality || queued.quality || "",
+      filename: hints.filename || download.filename || "",
+      sourceType: queued.sourceType || "",
+      behaviorHints: {
+        filename: hints.filename || download.filename || "",
+        videoSize: Number(hints.videoSize || download.totalBytes || 0) || null
+      },
+      clientResolve: queued.clientResolve || {}
+    };
+  },
+
+  getTopSectionRowCount() {
+    return this.getDownloadedStreamCards().length + (this.getLastUsedStreamCard() ? 1 : 0);
+  },
+
+  getStreamCardRowIndex(stream, visibleStreams = this.getFilteredStreams()) {
+    if (!stream) {
+      return 0;
+    }
+    const downloadedCount = this.getDownloadedStreamCards().length;
+    const lastUsedStream = this.getLastUsedStreamCard();
+    if (lastUsedStream && stream === lastUsedStream) {
+      return downloadedCount;
+    }
+    const normalStreams = visibleStreams.filter((entry) => entry !== lastUsedStream);
+    const index = normalStreams.indexOf(stream);
+    if (index < 0) {
+      return 0;
+    }
+    return downloadedCount + (lastUsedStream ? 1 : 0) + index;
+  },
+
+  renderStreamSectionHeading(label = "") {
+    return `<div class="stream-route-group" role="presentation"><span class="stream-route-group-label">${escapeHtml(label)}</span></div>`;
+  },
+
+  renderDownloadedStreamActions(download = {}) {
+    const downloadId = String(download.downloadId || "");
+    if (!downloadId) {
+      return "";
+    }
+    return `<div class="stream-route-offline-actions">${this.renderOfflineButton("playOfflineCopy", "▶", "Play Offline", downloadId)}${this.renderOfflineSubtitleButton(downloadId, downloadId)}${this.renderOfflineButton("deleteOfflineCopy", "⌫", "Delete Offline", downloadId, "secondary")}</div>`;
+  },
+
+  renderDownloadedStreamCard(
+    download,
+    stream,
+    rowIndex,
+    streamBadgesEnabled = true,
+    badgeSettings = null
+  ) {
+    const downloadId = String(download?.downloadId || "");
+    return renderBrowserStreamCard(stream, {
+      badgeSettings,
+      streamBadgesEnabled,
+      addonLogoLookup: this.addonLogoLookup,
+      classes: `focusable${this.isCardActionFocused(rowIndex, "play") ? " focused" : ""}`,
+      attributes: `style="position: relative;" data-action="playOfflineCopy" data-card-action="play" data-download-id="${escapeHtml(downloadId)}" data-stream-id="${escapeHtml(downloadId)}" data-stream-row="${rowIndex}"`,
+      rowAttributes: `data-stream-row="${rowIndex}"`,
+      offline: true,
+      offlineLabel: t("stream_offline_label", {}, "Offline"),
+      afterContent: this.renderDownloadedStreamActions(download)
+    });
+  },
+
+  renderStreamTopSections(
+    streams = this.streams,
+    { streamBadgesEnabled = true, badgeSettings = null } = {}
+  ) {
+    const downloads = this.getDownloadedStreamCards();
+    const lastUsedStream = this.getLastUsedStreamCard(streams);
+    let rowIndex = 0;
+    let html = "";
+    if (downloads.length) {
+      html += this.renderStreamSectionHeading(t("stream_section_downloaded", {}, "Downloaded"));
+      downloads.forEach(({ download, stream }) => {
+        html += this.renderDownloadedStreamCard(
+          download,
+          stream,
+          rowIndex,
+          streamBadgesEnabled,
+          badgeSettings
+        );
+        rowIndex += 1;
+      });
+    }
+    if (lastUsedStream) {
+      html += this.renderStreamSectionHeading(t("stream_section_last_used", {}, "Last Used"));
+      html += this.renderStreamCard(
+        lastUsedStream,
+        rowIndex,
+        streamBadgesEnabled,
+        badgeSettings,
+        true
+      );
+      rowIndex += 1;
+    }
+    return { html, rowCount: rowIndex, lastUsedStream };
   },
 
   renderOfflineSubtitleButton(downloadId, streamId) {
@@ -2572,7 +2764,13 @@ export const StreamScreen = {
     return `<button type="button" class="stream-route-offline-action ${className}" data-offline-action="${action}" data-stream-id="${escapeHtml(streamId)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${escapeHtml(icon)}</button>`;
   },
 
-  renderStreamCard(stream, index, streamBadgesEnabled = true, badgeSettings = null) {
+  renderStreamCard(
+    stream,
+    index,
+    streamBadgesEnabled = true,
+    badgeSettings = null,
+    lastUsed = false
+  ) {
     if (Platform.isBrowser()) {
       return renderBrowserStreamCard(stream, {
         badgeSettings,
@@ -2581,6 +2779,8 @@ export const StreamScreen = {
         classes: `focusable${this.isCardActionFocused(index, "play") ? " focused" : ""}`,
         attributes: `style="position: relative;" data-action="playStream" data-card-action="play" data-stream-id="${escapeHtml(stream.id)}" data-stream-row="${index}"`,
         rowAttributes: `data-stream-row="${index}"`,
+        lastUsed,
+        lastUsedLabel: t("stream_last_used", {}, "Last used"),
         afterContent: this.renderOfflineDownloadActions(stream)
       });
     }
@@ -2632,6 +2832,7 @@ export const StreamScreen = {
             ${bottomBadges || ""}
           </div>
           ${addonIdentity}
+          ${lastUsed ? `<div class="stream-route-last-used" role="note">${escapeHtml(t("stream_last_used", {}, "Last used"))}</div>` : ""}
           ${this.renderOfflineDownloadActions(stream)}
         </article>
       </div>
@@ -2715,14 +2916,20 @@ export const StreamScreen = {
     const badgeSettings = StreamBadgeSettingsStore.snapshot();
     const showAddonLogo = badgeSettings.showAddonLogo === true;
     const addonLogosReady = !showAddonLogo || !filtered.length || this.areAddonLogosReady(filtered);
+    const topSections = this.renderStreamTopSections(this.streams, {
+      streamBadgesEnabled,
+      badgeSettings
+    });
+    const normalStreams = filtered.filter((stream) => stream !== topSections.lastUsedStream);
 
     let body = "";
     if (filtered.length && addonLogosReady) {
-      body = filtered
-        .map((stream, index) =>
-          this.renderStreamCard(stream, index, streamBadgesEnabled, badgeSettings)
-        )
-        .join("");
+      body = this.renderStreamListCards(
+        normalStreams,
+        streamBadgesEnabled,
+        badgeSettings,
+        topSections.rowCount
+      );
       if (hasPendingForFilter) {
         body += this.renderLoadingCards(1);
       }
@@ -2738,13 +2945,7 @@ export const StreamScreen = {
         t("stream_empty_filter", {}, "No sources found for this filter.")
       )}</div>`;
     }
-    const offlineCopies = (this.offlineLocalCopies || [])
-      .map((download) => this.renderOfflineCopyRow(download))
-      .filter(Boolean)
-      .join("");
-    if (offlineCopies) {
-      body = `${offlineCopies}${body}`;
-    }
+    body = `${topSections.html}${body}`;
 
     const buildRouteContent = (listBody) =>
       this.autoResumeUiActive
@@ -2967,14 +3168,22 @@ export const StreamScreen = {
       if (anchor) {
         event.preventDefault();
         event.stopPropagation();
+        const previousPickerMarkup = this.renderAddonFilterPicker();
         this.addonPickerOpen = !this.addonPickerOpen;
-        this.render();
+        if (!this.renderAddonFilterPickerInPlace(previousPickerMarkup)) {
+          this.render();
+        }
         return;
       }
       // Anywhere else closes it, the way every menu in the app behaves.
       if (this.addonPickerOpen) {
+        event.preventDefault();
+        event.stopPropagation();
+        const previousPickerMarkup = this.renderAddonFilterPicker();
         this.addonPickerOpen = false;
-        this.render();
+        if (!this.renderAddonFilterPickerInPlace(previousPickerMarkup)) {
+          this.render();
+        }
       }
     };
     this.container.addEventListener("click", this.boundStreamFilterRowHandler, true);
@@ -3810,6 +4019,12 @@ export const StreamScreen = {
       this.playStream(actionTarget.dataset.streamId);
       return true;
     }
+    if (action === "playOfflineCopy") {
+      this.playOfflineDownloadById(
+        String(actionTarget.dataset.downloadId || actionTarget.dataset.streamId || "")
+      );
+      return true;
+    }
     return false;
   },
 
@@ -3977,6 +4192,12 @@ export const StreamScreen = {
     }
     if (action === "playStream") {
       this.playStream(current.dataset.streamId);
+      return;
+    }
+    if (action === "playOfflineCopy") {
+      this.playOfflineDownloadById(
+        String(current.dataset.downloadId || current.dataset.streamId || "")
+      );
       return;
     }
   },

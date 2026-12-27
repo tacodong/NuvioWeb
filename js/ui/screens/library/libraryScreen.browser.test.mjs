@@ -18,7 +18,33 @@ async function loadLibraryScreen() {
           const mocks = new Map([
             [
               "router",
-              `export const Router = { getCurrent: () => "library", navigate: async () => {}, back: () => {} };`
+              `export const Router = { getCurrent: () => "library", navigate: async (route, params = {}) => { (globalThis.__libraryNavigations ||= []).push({ route, params }); }, back: () => {} };`
+            ],
+            [
+              "calendar",
+              `export const CalendarScreen = {
+  isEmbeddedMounted: () => Boolean(globalThis.__calendarEmbeddedMounted),
+  mountEmbedded: (host, options = {}) => {
+    globalThis.__calendarEmbeddedMounted = true;
+    globalThis.__calendarMountCalls = (globalThis.__calendarMountCalls || 0) + 1;
+    globalThis.__calendarMountArgs = { host, options };
+  },
+  attachEmbeddedHost: (host) => {
+    globalThis.__calendarAttachCalls = (globalThis.__calendarAttachCalls || 0) + 1;
+    globalThis.__calendarAttachHost = host;
+  },
+  renderViewSwitcher: (mode = "month") => \`<div class="calendar-view-switcher" data-test-view-switcher="\${mode}"></div>\`,
+  setEmbeddedViewMode: (mode) => {
+    globalThis.__calendarViewMode = mode;
+  },
+  unmountEmbedded: () => {
+    globalThis.__calendarEmbeddedMounted = false;
+    globalThis.__calendarUnmountCalls = (globalThis.__calendarUnmountCalls || 0) + 1;
+  },
+  onEmbeddedRouteRevealed: (options) => {
+    globalThis.__calendarRevealArgs = options;
+  }
+};`
             ],
             [
               "screen",
@@ -39,7 +65,8 @@ async function loadLibraryScreen() {
             [/navigation\/screen\.js$/, "screen"],
             [/platform\/index\.js$/, "platform"],
             [/layoutPreferences\.js$/, "layout"],
-            [/sidebarNavigation\.js$/, "sidebar"]
+            [/sidebarNavigation\.js$/, "sidebar"],
+            [/calendarScreen\.js$/, "calendar"]
           ]) {
             buildApi.onResolve({ filter }, () => ({ path, namespace: "test" }));
           }
@@ -136,6 +163,121 @@ test("Library explicit keyboard focus still keeps its target visible", async () 
   LibraryScreen.setFocusedNode.call(screen, card);
 
   assert.equal(globalThis.__libraryEnsureVisibleCalls, 1);
+});
+
+test("Library Saved toggles Calendar in place from a far-right toolbar button", async () => {
+  const { LibraryScreen } = await loadLibraryScreen();
+  const makeScreen = (calendarView = false, hideCalendar = false) => ({
+    calendarView,
+    calendarViewMode: "month",
+    layoutPrefs: { hideCalendar },
+    librarySecondaryFiltersExpanded: false,
+    isCalendarView: LibraryScreen.isCalendarView,
+    isDownloadManagerView: () => false,
+    isDownloadedView: () => false,
+    renderPresentationToggle: () => "",
+    renderLibrarySearchButton: () => `<span data-search-stub></span>`,
+    renderPicker: () => "",
+    renderCalendarButton: LibraryScreen.renderCalendarButton,
+    renderCalendarViewSwitcher: LibraryScreen.renderCalendarViewSwitcher,
+    controller: {
+      getSelectedListLabel: () => "All",
+      getSelectedTypeLabel: () => "All",
+      getSelectedSortLabel: () => "Added",
+      getSelectedGenreLabel: () => "All",
+      getSelectedYearLabel: () => "All",
+      getPickerOptions: () => []
+    }
+  });
+  const state = {
+    viewMode: "saved",
+    sourceMode: "local",
+    availableGenres: [],
+    availableYears: [],
+    selectedTypeKey: "__all__"
+  };
+
+  const saved = LibraryScreen.renderPickerGroups.call(makeScreen(), state);
+  const filterIndex = saved.indexOf('data-action="toggleLibraryFilters"');
+  const calendarIndex = saved.indexOf('data-action="selectCalendarLibraryView"');
+  assert.ok(filterIndex >= 0 && calendarIndex > filterIndex, "Calendar is the far-right action");
+  assert.match(saved, /aria-label="Calendar"/);
+  assert.match(saved, /calendar_month/);
+  assert.match(saved, /data-search-stub/);
+
+  const hidden = LibraryScreen.renderPickerGroups.call(makeScreen(false, true), state);
+  assert.doesNotMatch(hidden, /data-action="selectCalendarLibraryView"/);
+
+  const calendar = LibraryScreen.renderPickerGroups.call(makeScreen(true), state);
+  assert.match(calendar, /is-calendar-only/);
+  assert.match(calendar, /calendar-view-switcher/);
+  assert.match(calendar, /data-test-view-switcher="month"/);
+  assert.match(calendar, /aria-label="Back to saved"/);
+  assert.match(calendar, /aria-pressed="true"/);
+  assert.match(calendar, /arrow_back/);
+  assert.match(calendar, /data-action="selectCalendarLibraryView"/);
+  assert.doesNotMatch(calendar, /data-action="toggleLibraryFilters"/);
+  assert.doesNotMatch(calendar, /data-search-stub/);
+
+  const renders = [];
+  const context = {
+    calendarView: false,
+    downloadedView: false,
+    downloadManagerView: false,
+    controller: { closePicker() {} },
+    isCalendarView: LibraryScreen.isCalendarView,
+    closeCalendarView: LibraryScreen.closeCalendarView,
+    render() {
+      renders.push("render");
+    }
+  };
+  const node = { dataset: { action: "selectCalendarLibraryView" } };
+  globalThis.__libraryNavigations = [];
+  await LibraryScreen.activateNode.call(context, node);
+  assert.equal(context.calendarView, true);
+  assert.equal(context.calendarViewMode, "month");
+  assert.equal(renders.length, 1);
+  assert.deepEqual(globalThis.__libraryNavigations, []);
+
+  globalThis.__calendarViewMode = "month";
+  await LibraryScreen.activateNode.call(context, {
+    dataset: { action: "setCalendarView", viewMode: "agenda" }
+  });
+  assert.equal(context.calendarViewMode, "agenda");
+  assert.equal(globalThis.__calendarViewMode, "agenda");
+  assert.equal(renders.length, 2);
+
+  context.calendarView = true;
+  globalThis.__calendarUnmountCalls = 0;
+  await LibraryScreen.activateNode.call(context, node);
+  assert.equal(context.calendarView, false);
+  assert.equal(globalThis.__calendarUnmountCalls, 1);
+  assert.equal(renders.length, 3);
+});
+
+test("Library mounts Calendar into its own page and unmounts it when leaving Saved", async () => {
+  const { LibraryScreen } = await loadLibraryScreen();
+  const host = {};
+  const context = {
+    calendarView: true,
+    isCalendarView: LibraryScreen.isCalendarView,
+    container: { querySelector: (selector) => (selector === "#libraryCalendarHost" ? host : null) }
+  };
+  globalThis.__calendarEmbeddedMounted = false;
+  globalThis.__calendarMountCalls = 0;
+  globalThis.__calendarAttachCalls = 0;
+
+  LibraryScreen.syncEmbeddedCalendar.call(context);
+  assert.equal(globalThis.__calendarMountCalls, 1);
+  assert.equal(globalThis.__calendarMountArgs.host, host);
+
+  LibraryScreen.syncEmbeddedCalendar.call(context);
+  assert.equal(globalThis.__calendarAttachCalls, 1);
+
+  globalThis.__calendarUnmountCalls = 0;
+  LibraryScreen.syncEmbeddedCalendar.call({ ...context, calendarView: false });
+  assert.equal(globalThis.__calendarUnmountCalls, 1);
+  assert.equal(globalThis.__calendarEmbeddedMounted, false);
 });
 
 test("the library list re-reads when Back uncovers it", async () => {

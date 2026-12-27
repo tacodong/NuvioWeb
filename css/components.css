@@ -466,8 +466,20 @@ button:focus-visible {
   height: auto;
 }
 
-.profile-activation-transition-overlay-spinner {
-  color: var(--text-secondary);
+/* This splash is brand artwork rather than a themed loading state, so its bar
+   follows the Nuvio mark: cyan through blue and violet to purple. */
+.profile-activation-transition-overlay .nuvio-loading-bar {
+  background: linear-gradient(
+    90deg,
+    rgb(67 212 234 / 0.16),
+    rgb(44 108 207 / 0.16) 34%,
+    rgb(118 101 221 / 0.16) 68%,
+    rgb(181 77 245 / 0.16)
+  );
+}
+
+.profile-activation-transition-overlay .nuvio-loading-bar-fill {
+  background: linear-gradient(90deg, #43d4ea 0%, #2c6ccf 34%, #7665dd 68%, #b54df5 100%);
 }
 
 .profile-main-layer {
@@ -497,6 +509,82 @@ button:focus-visible {
   opacity: 1;
   pointer-events: none;
   animation: profileMainEnter 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* The picker's first paint matches the mobile app: the wordmark and title rise
+   20px, then each profile rises 30px and scales up with an 80ms stagger. Only
+   the backdrop stays put, so the content itself is what reveals. */
+.profile-screen.profile-route-enter .profile-brand-logo,
+.profile-screen.profile-route-enter .profile-title {
+  animation: profileRouteReveal 600ms cubic-bezier(0.4, 0, 0.2, 1) backwards;
+}
+
+.profile-screen.profile-route-enter .profile-subtitle {
+  animation: profileRouteReveal 600ms cubic-bezier(0.4, 0, 0.2, 1) 80ms backwards;
+}
+
+.profile-screen.profile-route-enter .profile-card {
+  animation: profileRouteCardReveal 500ms cubic-bezier(0.4, 0, 0.2, 1)
+    var(--profile-card-enter-delay, 150ms) backwards;
+}
+
+.profile-screen.profile-route-enter .profile-selection-actions {
+  --profile-enter-offset: 12px;
+  animation: profileRouteReveal 500ms cubic-bezier(0.4, 0, 0.2, 1) 300ms backwards;
+}
+
+.profile-screen.profile-route-enter .profile-hint {
+  --profile-enter-offset: 12px;
+  animation: profileRouteReveal 450ms cubic-bezier(0.4, 0, 0.2, 1) 500ms backwards;
+}
+
+.profile-screen.profile-route-enter .profile-desktop-back-button {
+  --profile-enter-offset: 12px;
+  animation: profileRouteReveal 450ms cubic-bezier(0.4, 0, 0.2, 1) backwards;
+}
+
+@keyframes profileRouteReveal {
+  from {
+    opacity: 0;
+    transform: translateY(var(--profile-enter-offset, 20px));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes profileRouteCardReveal {
+  from {
+    opacity: 0;
+    transform: translateY(30px) scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .profile-screen.profile-route-enter .profile-brand-logo,
+  .profile-screen.profile-route-enter .profile-title,
+  .profile-screen.profile-route-enter .profile-subtitle,
+  .profile-screen.profile-route-enter .profile-card,
+  .profile-screen.profile-route-enter .profile-selection-actions,
+  .profile-screen.profile-route-enter .profile-hint,
+  .profile-screen.profile-route-enter .profile-desktop-back-button {
+    animation: none;
+  }
+}
+
+.performance-constrained .profile-screen.profile-route-enter .profile-brand-logo,
+.performance-constrained .profile-screen.profile-route-enter .profile-title,
+.performance-constrained .profile-screen.profile-route-enter .profile-subtitle,
+.performance-constrained .profile-screen.profile-route-enter .profile-card,
+.performance-constrained .profile-screen.profile-route-enter .profile-selection-actions,
+.performance-constrained .profile-screen.profile-route-enter .profile-hint,
+.performance-constrained .profile-screen.profile-route-enter .profile-desktop-back-button {
+  animation: none !important;
 }
 
 .profile-title {
@@ -2278,9 +2366,36 @@ button:focus-visible {
   }
 }
 
-.home-loading-spinner {
-  width: 96px;
-  height: 96px;
+.nuvio-loading-bar {
+  position: relative;
+  display: inline-block;
+  width: 160px;
+  width: clamp(120px, 26vw, 200px);
+  height: 4px;
+  flex: none;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(var(--secondary-color-rgb, 245 245 245) / 0.18);
+}
+
+.nuvio-loading-bar-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 42%;
+  border-radius: inherit;
+  background: var(--secondary-color, #f5f5f5);
+  animation: nuvioLoadingBarLoop 1100ms cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes nuvioLoadingBarLoop {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(340%);
+  }
 }
 
 .home-shell {
@@ -4049,6 +4164,7 @@ button:focus-visible {
   font-weight: 400;
   line-height: 1.2;
   margin-bottom: min(0.21vw, 4px);
+  cursor: pointer;
   transition:
     background-color 120ms cubic-bezier(0.2, 0, 0, 1),
     color 120ms cubic-bezier(0.2, 0, 0, 1);
@@ -4066,6 +4182,13 @@ button:focus-visible {
 .library-picker-option.focused {
   background: var(--secondary-color);
   color: var(--on-secondary);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .library-picker-option:not(.focused):not(:disabled):hover {
+    background: rgb(var(--secondary-color-rgb) / 0.16);
+    color: var(--text-color);
+  }
 }
 
 .library-actions-row {
@@ -11978,6 +12101,19 @@ button:focus-visible {
   display: none;
 }
 
+.player-ass-subtitles {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.player-ass-subtitles.hidden {
+  display: none;
+}
+
 .player-bitmap-subtitles {
   position: absolute;
   inset: 0;
@@ -18151,6 +18287,14 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
   animation-iteration-count: infinite !important;
 }
 
+/* A bar that has already played its one 0.01ms frame is a static track. Keep
+   the loading sweep moving on low-core WebKit devices just like the spoke
+   indicator above; this is the same reset that froze the route handoff ring. */
+.performance-constrained .nuvio-loading-bar-fill {
+  animation-duration: 1100ms !important;
+  animation-iteration-count: infinite !important;
+}
+
 /* The route handoff is the only thing on screen while a stream resolves, so
    its spinner has to keep moving even when the device is put in the reduced
    animation mode. Without this the generic rule runs one 0.01ms frame and
@@ -22096,9 +22240,7 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
   z-index: 2000;
   background: #080b10;
 }
-.unified-startup-overlay .unified-startup-spinner {
-  width: 32px;
-  height: 32px;
+.unified-startup-overlay .nuvio-loading-bar {
   margin-top: 24px;
 }
 
@@ -24211,4 +24353,508 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
   .settings-party-actions-card {
     order: 5;
   }
+}
+
+/* Labelled divider between stream sources in the stream chooser. */
+.series-stream-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0 8px;
+  color: rgba(244, 248, 253, 0.62);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.series-stream-group:first-child {
+  margin-top: 0;
+}
+.series-stream-group::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.series-stream-group-label {
+  white-space: nowrap;
+}
+
+/* Labelled divider between stream sources on the Streams screen. */
+.stream-route-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0 8px;
+  color: rgba(244, 248, 253, 0.62);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.stream-route-group:first-child {
+  margin-top: 0;
+}
+.stream-route-group::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.stream-route-group-label {
+  white-space: nowrap;
+}
+
+/* Marks the saved last-used source and a downloaded copy's offline status. */
+.stream-route-last-used,
+.stream-route-offline-label {
+  position: absolute;
+  top: 14px;
+  right: 18px;
+  z-index: 2;
+  padding: 4px 10px;
+  border: 1px solid rgb(var(--focus-color-rgb) / 0.32);
+  border-radius: 999px;
+  background: rgb(var(--focus-color-rgb) / 0.16);
+  color: var(--text-color);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+/* Personal ratings: hero chip, episode card button, rating panel and the touch
+   context-menu stars. */
+.detail-rating-item.detail-rating-rate {
+  appearance: none;
+  gap: 5px;
+  padding: 3px 10px 3px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.86);
+  line-height: 1.3;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+
+.detail-rating-item.detail-rating-rate:hover {
+  border-color: rgba(255, 255, 255, 0.32);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.detail-rating-rate .detail-rating-star {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  color: var(--secondary-color, #ffffff);
+}
+
+.detail-rating-rate.is-rated {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.detail-rating-rate.is-rated .detail-rating-star {
+  color: var(--secondary-color, #ffffff);
+}
+
+.detail-rating-rate:focus-visible {
+  outline: 2px solid var(--focus-color, #ffffff);
+  outline-offset: 3px;
+}
+
+.series-episode-rate-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: center;
+  padding: 2px 9px 2px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.86);
+  font: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+
+.series-episode-rate-btn:hover {
+  border-color: rgba(255, 255, 255, 0.32);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.series-episode-rate-btn .series-episode-rate-star {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  color: var(--secondary-color, #ffffff);
+}
+
+.series-episode-rate-btn.is-rated {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.series-episode-rate-btn.is-rated .series-episode-rate-star {
+  color: var(--secondary-color, #ffffff);
+}
+
+.series-episode-rate-btn:focus-visible {
+  outline: 2px solid var(--focus-color, #ffffff);
+  outline-offset: 2px;
+}
+
+/* Phones and tablets rate through the episode context menu instead. */
+@media (pointer: coarse) {
+  .series-episode-rate-btn {
+    display: none !important;
+  }
+}
+
+.rating-dialog-panel {
+  max-width: min(460px, calc(100vw - 32px)) !important;
+  gap: 0;
+  padding: 28px 28px 24px;
+  border-color: rgba(255, 255, 255, 0.18);
+  border-radius: 20px;
+  background: rgba(18, 18, 20, 0.46);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.26);
+  -webkit-backdrop-filter: blur(2px) saturate(150%);
+  backdrop-filter: blur(2px) saturate(150%);
+}
+
+.nuvio-dialog-backdrop:has(.rating-dialog-panel) {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.rating-dialog-panel .nuvio-dialog-title {
+  display: none;
+}
+
+.rating-dialog-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.rating-dialog-label {
+  color: rgba(255, 255, 255, 0.56);
+  font-size: 13px;
+  line-height: 1.3;
+  font-weight: 500;
+}
+
+.rating-dialog-title {
+  display: -webkit-box;
+  margin-top: 6px;
+  padding: 0 8px;
+  overflow: hidden;
+  color: #ffffff;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.2;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.rating-dialog-subtitle {
+  max-width: 100%;
+  overflow: hidden;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 13px;
+  line-height: 1.35;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rating-score {
+  display: flex;
+  align-items: baseline;
+  margin-top: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rating-score-value {
+  color: #ffffff;
+  font-size: 56px;
+  font-weight: 700;
+  line-height: 1;
+  transition: color 200ms ease;
+}
+
+.rating-score.is-empty .rating-score-value {
+  color: rgba(255, 255, 255, 0.32);
+  font-weight: 300;
+}
+
+.rating-score-max {
+  padding: 0 0 0 4px;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.rating-stars {
+  display: flex;
+  margin-top: 14px;
+  padding: 12px 16px;
+  border: 2px solid transparent;
+  border-radius: 16px;
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease;
+}
+
+.rating-stars.focused {
+  border-color: var(--focus-color, #ffffff);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.rating-star {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  --rating-fill: 0%;
+}
+
+.rating-star + .rating-star {
+  margin-left: 8px;
+}
+
+.rating-star-empty,
+.rating-star-filled {
+  display: block;
+  width: 38px;
+  height: 38px;
+}
+
+.rating-star-empty {
+  color: rgba(255, 255, 255, 0.16);
+}
+
+.rating-star-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--rating-fill);
+  height: 100%;
+  overflow: hidden;
+  transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rating-star-filled {
+  color: var(--secondary-color, #ffffff);
+}
+
+.rating-star.is-popping {
+  animation: ratingStarPop 260ms ease-out both;
+}
+
+@keyframes ratingStarPop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.2);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.rating-syncs {
+  max-width: 100%;
+  margin-top: 14px;
+  color: rgba(255, 255, 255, 0.46);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.rating-actions {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  margin-top: 20px;
+}
+
+.rating-dialog-panel .rating-actions .nuvio-dialog-button {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  font-size: 14px;
+  line-height: 1.2;
+  text-align: center;
+  transform: none;
+}
+
+.rating-dialog-panel .rating-actions .rating-action-primary {
+  background: #ffffff;
+  color: #111111;
+  font-weight: 650;
+}
+
+.rating-dialog-panel .rating-actions .rating-action.focused,
+.rating-dialog-panel .rating-actions .rating-action:focus-visible {
+  background: #ffffff;
+  color: #111111;
+  transform: none;
+}
+
+.rating-dialog-panel .rating-actions .rating-action.is-disabled {
+  opacity: 0.4;
+}
+
+.detail-user-message {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  left: 50%;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(92vw, 420px);
+  min-height: 34px;
+  padding: 7px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(25, 25, 29, 0.94);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.3;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -6px);
+  transition:
+    opacity 150ms ease,
+    transform 180ms ease;
+}
+
+.detail-user-message.is-error {
+  border-color: rgba(255, 170, 170, 0.35);
+  color: #ffdada;
+}
+
+.detail-user-message.visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* Soft star points everywhere the rating UI draws a star. */
+.detail-rating-star path,
+.series-episode-rate-star path {
+  stroke: currentColor;
+  stroke-width: 1.6px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.rating-dialog-panel .rating-star {
+  cursor: pointer;
+}
+
+/* Mobile episode context menu rating block. */
+.rating-menu {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 16px 10px;
+  text-align: center;
+}
+
+.rating-menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.rating-menu-title {
+  font-weight: 600;
+}
+
+.rating-menu-value {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.rating-menu .rating-stars {
+  align-self: center;
+  width: fit-content;
+  margin-top: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+}
+
+.rating-menu .rating-stars:focus-visible {
+  outline: 2px solid var(--focus-color, #ffffff);
+  outline-offset: 4px;
+}
+
+.rating-menu .rating-star {
+  width: 44px;
+  height: 44px;
+  cursor: pointer;
+}
+
+.rating-menu .rating-star + .rating-star {
+  margin-left: 10px;
+}
+
+.rating-menu .rating-star-empty,
+.rating-menu .rating-star-filled {
+  width: 44px;
+  height: 44px;
+}
+
+.rating-menu .rating-stars.is-busy {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.rating-menu-status {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.rating-menu-status:empty {
+  display: none;
+}
+
+.rating-menu-status.is-error {
+  color: #ff8a8a;
 }

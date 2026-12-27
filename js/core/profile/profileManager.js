@@ -4,6 +4,7 @@ import { clearProfileLocalData } from "../auth/accountLocalDataReset.js";
 const PROFILES_KEY = "profiles";
 const ACTIVE_PROFILE_ID_KEY = "activeProfileId";
 const REMEMBER_LAST_PROFILE_KEY = "rememberLastProfile";
+const STARTUP_SPLASH_ENABLED_KEY = "startupSplashEnabled";
 const HAS_EVER_SELECTED_PROFILE_KEY = "hasEverSelectedProfile";
 export const MAX_PROFILES = 6;
 
@@ -67,6 +68,18 @@ export const ProfileManager = {
     LocalStore.set(PROFILES_KEY, normalized);
   },
 
+  // Existing profiles without creating the default one. One-time data
+  // migrations use this before any screen reads the profile list.
+  getStoredProfileIds() {
+    const stored = LocalStore.get(PROFILES_KEY, null);
+    if (!Array.isArray(stored) || !stored.length) {
+      return [];
+    }
+    return Array.from(
+      new Set(stored.map((profile, index) => String(normalizeProfile(profile, index).id)))
+    );
+  },
+
   getNextProfileIndex(profiles = []) {
     return getFirstAvailableProfileIndex(profiles);
   },
@@ -82,6 +95,14 @@ export const ProfileManager = {
 
   setRememberLastProfileEnabled(enabled) {
     LocalStore.set(REMEMBER_LAST_PROFILE_KEY, Boolean(enabled));
+  },
+
+  isStartupSplashEnabled() {
+    return LocalStore.get(STARTUP_SPLASH_ENABLED_KEY, true) !== false;
+  },
+
+  setStartupSplashEnabled(enabled) {
+    LocalStore.set(STARTUP_SPLASH_ENABLED_KEY, Boolean(enabled));
   },
 
   hasEverSelectedProfile() {

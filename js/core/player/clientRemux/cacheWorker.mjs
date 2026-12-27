@@ -4,6 +4,8 @@ import { OutputFragments, IO_BYTES } from "./mediaFragments.mjs";
 import { createRangeFetcher } from "./range.mjs";
 import { isTorBoxCdnHost } from "./sourceHttpMetrics.mjs";
 import { createMemorySourcePageReader, openSourcePageReader } from "./remuxSourceCache.mjs";
+import { SHARED_SOURCE_READ_AHEAD_BYTES } from "./sourcePrefetchPolicy.mjs";
+import { rangeErrorDetail } from "./errorDiagnostics.mjs";
 let jobId = null,
   sequence = 0,
   stats,
@@ -164,6 +166,7 @@ async function openStaging(data) {
 async function start(data) {
   options = data;
   stats = { opfsBytes: 0, peakOpfsBytes: 0, chunks: 0, pipelinePhase: "worker-storage" };
+  const localSource = Boolean(data.sourceFile) || /^blob:/i.test(String(data.url || ""));
   const ticker = setInterval(() => {
       sourceReader?.measure();
       send("stats");
@@ -211,18 +214,21 @@ async function start(data) {
         : undefined,
       (event) => postMessage({ type: "source-http", jobId, event })
     );
-    sourceReader = data.sourceCacheId
-      ? await openSourcePageReader(
-          root,
-          data.sourceCacheId,
-          data.sourceCacheLimit,
-          data.expectedSourceSize,
-          stats,
-          data.sourcePrefetchPages
-        )
-      : undefined;
+    sourceReader =
+      localSource || !data.sourceCacheId
+        ? undefined
+        : await openSourcePageReader(
+            root,
+            data.sourceCacheId,
+            data.sourceCacheLimit,
+            data.expectedSourceSize,
+            stats,
+            data.sourcePrefetchPages,
+            data.transcode ? SHARED_SOURCE_READ_AHEAD_BYTES : undefined
+          );
     if (sourceReader && data.expectedSourceSize) stats.size = data.expectedSourceSize;
     if (
+      !localSource &&
       !data.adaptiveKind &&
       !sourceReader &&
       (data.transcode || data.memoryStaging || data.sourcePrefetchPages === "adaptive")
@@ -231,6 +237,7 @@ async function start(data) {
     let timestampOffset = 0;
     await remux({
       url: data.url,
+      sourceFile: data.sourceFile || null,
       start: data.start,
       audioIndex: data.audioIndex,
       expectedAudio: data.expectedAudio,
@@ -325,7 +332,17 @@ async function start(data) {
       stats.softwareVideoStage = error.softwareVideoStage;
       stats.softwareVideoCode = error.softwareVideoCode;
     }
-    send("error", { reason: /^[a-z0-9-]+$/.test(error.message) ? error.message : error.name });
+    const detail = rangeErrorDetail(error, "worker");
+    send("error", {
+      reason:
+        error?.name === "RangeError"
+          ? "worker-range-error"
+          : /^[a-z0-9-]+$/.test(error?.message || "")
+            ? error.message
+            : error.name,
+      name: String(error?.name || ""),
+      ...(detail ? { errorDetail: detail } : {})
+    });
   } finally {
     clearInterval(ticker);
     sourceReader?.stopReadAhead();

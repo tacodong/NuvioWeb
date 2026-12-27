@@ -1,5 +1,9 @@
 import { StartupLoadingOverlay } from "../components/startupLoadingOverlay.js";
-import { closeNavigationSearch } from "../components/desktopNavigation.js";
+import {
+  captureNavigationIndicator,
+  closeNavigationSearch,
+  syncActiveNavigationIndicator
+} from "../components/desktopNavigation.js";
 import { NuvioDialog } from "../components/nuvioDialog.js";
 // Optional Live TV module
 import { liveTvEnabled } from "../../modules/livetv/entry.js";
@@ -13,6 +17,7 @@ import { SyncCodeScreen } from "../screens/account/syncCodeScreen.js";
 import { ProfileSelectionScreen } from "../../core/profile/profileSelectionScreen.js";
 import { MetaDetailsScreen } from "../screens/detail/metaDetailsScreen.js";
 import { LibraryScreen } from "../screens/library/libraryScreen.js";
+import { CalendarScreen } from "../screens/calendar/calendarScreen.js";
 import { SearchScreen } from "../screens/search/searchScreen.js";
 import { DiscoverScreen } from "../screens/search/discoverScreen.js";
 import { SettingsScreen, SettingsSectionScreen } from "../screens/settings/settingsScreen.js";
@@ -78,6 +83,8 @@ function getBrowserPullRefreshHandler(routeName, screen) {
       return () => screen.reloadItems?.({ preserveExistingItems: true });
     case "library":
       return () => screen.controller?.refreshNow?.();
+    case "calendar":
+      return () => screen.reloadCalendar?.();
     case "detail":
       return () =>
         screen.reloadDetailContent?.({ reason: "pull-to-refresh" }) || screen.loadDetail?.();
@@ -226,6 +233,7 @@ export const Router = {
     profileSelection: ProfileSelectionScreen,
     detail: MetaDetailsScreen,
     library: LibraryScreen,
+    calendar: CalendarScreen,
     search: SearchScreen,
     discover: DiscoverScreen,
     settings: SettingsScreen,
@@ -1164,10 +1172,17 @@ export const Router = {
     const resumableDepth = this.findResumableSuspendedLayer(routeName, options);
     if (resumableDepth >= 0) {
       this.pendingMount = null;
+      // Resuming reuses the screen's DOM instead of mounting it, so move the
+      // bar's active pill here as well; no bindDesktopNavigationEvents runs.
+      captureNavigationIndicator(this.getCurrentScreen()?.container, routeName);
       await this.resumeSuspendedLayer(resumableDepth, routeName, targetParams, previousRoute);
+      syncActiveNavigationIndicator(this.getCurrentScreen()?.container);
       this.settlePreviousRouteBack({ route: this.current, index: this.browserHistoryIndex });
       return;
     }
+    // The navigation tab highlight is drawn inside each screen, so remember
+    // where the outgoing bar's active item is before this mount replaces it.
+    captureNavigationIndicator(this.getCurrentScreen()?.container, routeName);
     // Detail reached from Detail -- More Like This, or a cast member's page --
     // is a forward step like any other, so it gets a container and an instance
     // of its own and the page it came from stays mounted underneath it.
@@ -1316,7 +1331,7 @@ export const Router = {
     }
 
     if (bootGuard && typeof bootGuard.ready === "function") {
-      bootGuard.ready();
+      bootGuard.ready(routeName === "home" && Boolean(Screen.isInitialHomeLoading));
     }
 
     if (window?.history && typeof window.history.pushState === "function") {

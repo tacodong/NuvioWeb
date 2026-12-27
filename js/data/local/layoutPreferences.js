@@ -1,5 +1,6 @@
 import { createProfileScopedStore } from "./profileScopedStore.js";
 import { LocalStore } from "../../core/storage/localStore.js";
+import { resolveDeviceClass } from "../../ui/navigation/deviceLayout.js";
 
 const KEY = "layoutPreferences";
 
@@ -44,14 +45,19 @@ const DEFAULTS = {
   collapseSidebar: false,
   // How the browser build draws its primary navigation: a floating bar, or a
   // side rail. Where the floating bar sits is not a preference -- it follows the
-  // layout, bottom on a phone and top on a desktop -- so only the shape is stored.
+  // device, bottom on a phone and top on tablets and desktops.
   browserNavigationStyle: "",
   // Which corner the side rail hangs from. Only read when the style is the rail;
   // the floating bar has no corner to put anywhere.
   browserNavigationRailCorner: "top-right",
+  // The Sidebar style is a persistent overlay docked left or right. Its
+  // hover-expanded state is transient and lives on the document element.
+  browserNavigationSidebarSide: "left",
   modernSidebar: false,
   modernSidebarBlur: false,
   hideUnreleasedContent: false,
+  hideCalendar: false,
+  calendarViewMode: "month",
   showFullReleaseDate: true,
   useEpisodeThumbnailsInCw: true,
   blurContinueWatchingNextUp: false,
@@ -121,17 +127,11 @@ const BROWSER_NAVIGATION_RAIL_CORNERS = ["top-right", "bottom-right", "bottom-le
  * it stays where it has always been: a bar at the top, always visible and
  * costing nothing to reach.
  *
- * Phone-shaped is measured on the shorter side, not the width: a phone turned
- * sideways is still a phone, and a tablet held upright is still a tablet. The
- * short side of a phone is around 400 points and of a tablet around 750, so the
- * line sits between them and neither orientation moves anything.
+ * Use the device class so rotation and window resizing keep the same default.
  */
 export function resolveDefaultBrowserNavigationPlacement() {
-  const shortestSide = Math.min(
-    Number(globalThis.innerWidth || 0) || Number.POSITIVE_INFINITY,
-    Number(globalThis.innerHeight || 0) || Number.POSITIVE_INFINITY
-  );
-  return shortestSide <= 600 ? "bottom" : "top";
+  const device = globalThis.document?.documentElement?.dataset?.device || resolveDeviceClass();
+  return device === "phone" ? "bottom" : "top";
 }
 
 /**
@@ -141,10 +141,10 @@ export function resolveDefaultBrowserNavigationPlacement() {
  * collapsible side rail, which also owns its corner. Anything unrecognised reads
  * as floating, which is what every build did before the rail existed.
  */
-// Three placements again, but for a different reason than before: a touch device
-// may carry the bar at either edge, while the rail keeps its corner. "floating"
-// is read for older profiles and means the placement the layout would pick.
-const BROWSER_NAVIGATION_STYLES = ["top", "bottom", "rail"];
+// Four placements: a bar at either edge, the compact side rail, and the
+// full-height side panel styled like the navigation bar. "floating" is read
+// for older profiles and means the placement the layout would pick.
+const BROWSER_NAVIGATION_STYLES = ["top", "bottom", "rail", "sidepanel"];
 
 export function normalizeBrowserNavigationStyle(value, legacyPlacement = "") {
   const normalized = String(value || "")
@@ -168,17 +168,12 @@ export function normalizeBrowserNavigationStyle(value, legacyPlacement = "") {
   return "";
 }
 
-function defaultStyleForDevice() {
-  const device = String(globalThis?.document?.documentElement?.dataset?.device || "");
-  return device === "desktop" ? "top" : "bottom";
-}
-
 export function resolveBrowserNavigationStyle(settings = {}) {
   return (
     normalizeBrowserNavigationStyle(
       settings?.browserNavigationStyle,
       settings?.browserNavigationPlacement
-    ) || defaultStyleForDevice()
+    ) || resolveDefaultBrowserNavigationPlacement()
   );
 }
 
@@ -198,6 +193,15 @@ export function normalizeBrowserNavigationRailCorner(value) {
     .trim()
     .toLowerCase();
   return BROWSER_NAVIGATION_RAIL_CORNERS.includes(normalized) ? normalized : "top-right";
+}
+
+/** The Sidebar style is docked left or right; left is the resting side. */
+export function normalizeBrowserNavigationSidebarSide(value) {
+  return String(value || "")
+    .trim()
+    .toLowerCase() === "right"
+    ? "right"
+    : "left";
 }
 
 function normalizeLayoutPreferences(value = {}) {
@@ -275,6 +279,9 @@ function normalizeLayoutPreferences(value = {}) {
     showFullReleaseDate: merged.showFullReleaseDate !== false,
     detailPageTrailerButtonEnabled: Boolean(merged.detailPageTrailerButtonEnabled),
     blurUnwatchedEpisodes: Boolean(merged.blurUnwatchedEpisodes),
+    hideCalendar: Boolean(merged.hideCalendar),
+    calendarViewMode:
+      String(merged.calendarViewMode || "month").toLowerCase() === "agenda" ? "agenda" : "month",
     useEpisodeThumbnailsInCw: merged.useEpisodeThumbnailsInCw !== false,
     blurContinueWatchingNextUp: Boolean(merged.blurContinueWatchingNextUp),
     showUnairedNextUp: merged.showUnairedNextUp !== false,
@@ -290,6 +297,9 @@ function normalizeLayoutPreferences(value = {}) {
     catalogCardOrientation: normalizeCatalogCardOrientation(merged.catalogCardOrientation),
     browserNavigationRailCorner: normalizeBrowserNavigationRailCorner(
       merged.browserNavigationRailCorner
+    ),
+    browserNavigationSidebarSide: normalizeBrowserNavigationSidebarSide(
+      merged.browserNavigationSidebarSide
     ),
     modernSidebar,
     modernSidebarBlur: modernSidebar
@@ -339,11 +349,30 @@ function applyLayoutPresentation(settings) {
   // Only the shape is stored. A floating bar sits on the edge the layout asks
   // for -- bottom on a phone, top on a desktop -- so the placement is derived
   // here, every time, instead of being a third thing to choose and keep in sync.
+  const previousNavStyle = root.dataset.navStyle;
   const navStyle = resolveBrowserNavigationStyle(settings);
   root.dataset.navStyle = navStyle;
+  // The expanded Sidebar is a hover state, not a preference: switching the
+  // navigation style always starts it at its resting icon rail.
+  if (previousNavStyle !== navStyle) {
+    delete root.dataset.navSidebarExpanded;
+  }
   root.dataset.navPlacement =
-    navStyle === "rail" ? "sidebar" : navStyle === "top" ? "top" : "bottom";
+    navStyle === "rail" || navStyle === "sidepanel"
+      ? "sidebar"
+      : navStyle === "top"
+        ? "top"
+        : "bottom";
+  // The rail keeps its floating button corner. The Sidebar style has its own
+  // dock side; hover expansion is tracked separately on the document element.
   root.dataset.navRailCorner = settings.browserNavigationRailCorner;
+  root.dataset.navSidebarSide = normalizeBrowserNavigationSidebarSide(
+    settings.browserNavigationSidebarSide
+  );
+  // Screens are cached while suspended, so hiding Calendar only at render time
+  // left the old button in a resumed screen. A document-level attribute reaches
+  // every navigation layer at once, including one that was rendered earlier.
+  root.dataset.calendarHidden = settings.hideCalendar ? "true" : "false";
 }
 
 export const LayoutPreferences = {

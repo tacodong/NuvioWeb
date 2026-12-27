@@ -207,6 +207,18 @@ test("static serving blocks private paths and encoded aliases while preserving p
       await response.arrayBuffer();
       assert.equal(response.status, 200, pathname);
     }
+    const binaryResponse = await fetch(baseUrl + "/assets/brand/launch_symbol.png");
+    const binaryBytes = await binaryResponse.arrayBuffer();
+    assert.equal(binaryResponse.status, 200);
+    assert.equal(binaryResponse.headers.get("accept-ranges"), "bytes");
+
+    const binaryRange = await fetch(baseUrl + "/assets/brand/launch_symbol.png", {
+      headers: { Range: "bytes=0-3" }
+    });
+    assert.equal(binaryRange.status, 206);
+    assert.equal(binaryRange.headers.get("accept-ranges"), "bytes");
+    assert.equal(binaryRange.headers.get("content-range"), `bytes 0-3/${binaryBytes.byteLength}`);
+    assert.equal((await binaryRange.arrayBuffer()).byteLength, 4);
   } finally {
     child.kill("SIGTERM");
     await once(child, "exit");

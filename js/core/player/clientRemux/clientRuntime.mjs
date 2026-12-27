@@ -24,6 +24,10 @@ import { createSourceHttpMetrics } from "./sourceHttpMetrics.mjs";
 import { PLAYBACK_HISTORY_SECONDS } from "../playbackBufferPolicy.mjs";
 
 const MINIMUM_TRIM_GUARD_SECONDS = 0.25;
+// Transcode writes its output to disk. A bounded raw-source cache lets the
+// subtitle worker reuse bytes the media producer already fetched instead of
+// issuing its own range requests for the same MKV clusters.
+const TRANSCODE_SOURCE_CACHE_MIB = 256;
 
 function sourceReadPath(stats) {
   const fromCache = stats.sourceCacheHitBytes > 0 || stats.sourcePrefetchHitBytes > 0;
@@ -42,6 +46,7 @@ export function createClientRemux({
   adaptiveKind = null,
   requestHeaders = {},
   expectedAudio = null,
+  sourceFile = null,
   canResolveSource = () => false,
   resolveSource = async () => null,
   resolveMediaHead,
@@ -50,7 +55,8 @@ export function createClientRemux({
   onError = () => {},
   onTracks = () => {},
   onCues = () => {},
-  onDecodedCues
+  onDecodedCues,
+  onAssScript
 }) {
   const DefaultSource = globalThis.ManagedMediaSource || globalThis.MediaSource;
   const useMemoryStaging = memoryStaging && !transcode;
@@ -85,6 +91,7 @@ export function createClientRemux({
     onTracks,
     onCues,
     onDecodedCues,
+    onAssScript,
     resolveSource: (url, signal) => (canResolveSource(url) ? resolveSource(url, signal) : null),
     resolveHead: (url, signal) =>
       resolveMediaHead?.(
@@ -1013,7 +1020,12 @@ export function createClientRemux({
               render();
             }
           });
-        } else if (data.type === "error") throw Error(data.reason);
+        } else if (data.type === "error") {
+          const error = Error(data.reason);
+          if (data.name) error.workerErrorName = data.name;
+          if (data.errorDetail) error.workerErrorDetail = data.errorDetail;
+          throw error;
+        }
         render();
       })().catch(async (e) => {
         if (producer !== job) return;
@@ -1046,6 +1058,7 @@ export function createClientRemux({
       expectedAudio,
       transcode,
       adaptiveKind,
+      sourceFile: sourceFile || null,
       hostResolveAvailable: canResolveSource(owner.sourceUrl),
       hostMediaHeadAvailable: typeof resolveMediaHead === "function",
       version,
@@ -1183,7 +1196,9 @@ export function createClientRemux({
         typeof Worker !== "function"
       )
         throw Error("required-browser-api-unavailable");
-      if (!["http:", "https:"].includes(new URL(sourceUrl).protocol))
+      const sourceProtocol = new URL(sourceUrl).protocol;
+      const localSource = Boolean(sourceFile) || sourceProtocol === "blob:";
+      if (!["http:", "https:"].includes(sourceProtocol) && !localSource)
         throw Error("http-source-required");
       await runStartupStep("release-playback", releasePlayback);
       if (!film || film.sourceUrl !== sourceUrl || newFilm) {
@@ -1197,10 +1212,14 @@ export function createClientRemux({
             : new OpfsCache()
         );
         const sourceCache =
-          transcode || useMemoryStaging || adaptiveKind
+          localSource || useMemoryStaging || adaptiveKind
             ? null
             : await runStartupStep("cache-open", () =>
-                openRemuxSourceCache(cacheMaxMiB * 1024 * 1024)
+                openRemuxSourceCache(
+                  Math.min(cacheMaxMiB, transcode ? TRANSCODE_SOURCE_CACHE_MIB : cacheMaxMiB) *
+                    1024 *
+                    1024
+                )
               );
         if (targetIntent !== intent) {
           await closeCache({ cache, sourceCache });
@@ -1215,7 +1234,12 @@ export function createClientRemux({
           replayBytes: 0,
           transitions: 0
         };
-        if (!adaptiveKind && (!old || old.sourceUrl !== sourceUrl)) subtitles.setSource(sourceUrl);
+        if (!adaptiveKind && !localSource) {
+          if (!old || old.sourceUrl !== sourceUrl)
+            subtitles.setSource(sourceUrl, { sourceCacheId: sourceCache?.id });
+          else if (old.sourceCache?.id !== sourceCache?.id)
+            subtitles.setSourceCache(sourceCache?.id);
+        }
       }
       if (targetIntent !== intent) return;
       const s = await runStartupStep("renderer-open", () =>

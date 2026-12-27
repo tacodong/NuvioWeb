@@ -2,13 +2,18 @@ import {
   getAutoplaySourcePolicy,
   normalizeAutoplaySourcePriority
 } from "../../core/streams/autoplaySourcePolicy.js";
+import {
+  getDownloadAutoSourcePolicy,
+  normalizeDownloadAutoSourcePriority
+} from "../../core/offline/downloadSourcePolicy.js";
 import { normalizeMediabunnyMode } from "../../core/player/mediabunnySettings.js";
+import { resolveDeviceClass } from "../../ui/navigation/deviceLayout.js";
 import {
   DECODE_STREAM_METHODS,
   filenameStreamDisplayMode,
   normalizeFilenameStreamFilter
 } from "../../core/streams/filenameStreamPolicy.js";
-import { createProfileScopedStore } from "./profileScopedStore.js";
+import { createProfileScopedStore, hasProfileScopedEntry } from "./profileScopedStore.js";
 import {
   OFFLINE_PLAYBACK_TARGETS,
   normalizeOfflinePlaybackTarget
@@ -62,6 +67,7 @@ const DEFAULTS = {
   stillWatchingEpisodeThreshold: 3,
   osdClockEnabled: true,
   subtitleRenderMode: "native",
+  assSubtitleRenderingEnabled: true,
   subtitleStyle: {
     fontSize: 100,
     textColor: "#FFFFFF",
@@ -100,6 +106,15 @@ const DEFAULTS = {
   streamReuseLastLinkEnabled: false,
   streamReuseLastLinkCacheHours: 24,
   streamAutoPlayTimeoutSeconds: 3,
+  // Automatic downloads follow the same source-order/allowed-source model as
+  // Auto-play, but keep their own preferences.
+  downloadAutoSourcePolicy: getDownloadAutoSourcePolicy({}),
+  downloadAutoSourcePriority: [],
+  downloadAutoSourceSelectedAddons: [],
+  downloadAutoSourceSelectedPlugins: [],
+  downloadAutoSourceSelectedServers: [],
+  downloadAutoSourceAddonsDisabled: false,
+  downloadAutoSourcePluginsDisabled: false,
   // Retained for profiles that predate the Mediabunny mode setting.
   playerEngine: "native",
   mediabunnyEnabled: true,
@@ -113,6 +128,9 @@ const DEFAULTS = {
   // A downloaded file can be played in Nuvio or handed to another app, and the
   // handoff costs a second copy of the file, so the choice is never assumed.
   offlinePlaybackTarget: OFFLINE_PLAYBACK_TARGETS.ASK,
+  // Convert each finished download into a file this device's player supports.
+  // Off until the person asks for it: it costs time and temporary storage.
+  convertOfflineDownloads: false,
   // Carrying viewing recorded with no network up to the cloud and the tracking
   // providers once the network returns. Off until asked for: a reconnect is the
   // one moment when two devices can both hold viewing neither has seen, and
@@ -137,10 +155,13 @@ const DEFAULTS = {
 // Apply these only when there are no saved preferences for the profile.
 const INITIAL_PLAYER_SETTINGS = {
   browserExternalPlayer: "disabled",
-  mediabunnyMode: "decode",
+  mediabunnyMode: resolveDeviceClass() === "desktop" ? "decode" : "process",
   filenamePlaybackRoutingEnabled: true,
   filenameStreamFilter: ["all"],
-  decodeStreamFilter: ["all"]
+  decodeStreamFilter: ["all"],
+  // New profiles start with libass off. Keep the normalizer above defaulting a
+  // missing field to on so profiles saved before this default kept their state.
+  assSubtitleRenderingEnabled: false
 };
 
 const STREAM_AUTO_PLAY_MODES = ["MANUAL", "FIRST_STREAM", "REGEX_MATCH"];
@@ -454,7 +475,24 @@ export function normalizePlayerSettings(settings = {}) {
     offlinePlaybackTarget: normalizeOfflinePlaybackTarget(
       persistentSettings.offlinePlaybackTarget ?? DEFAULTS.offlinePlaybackTarget
     ),
+    convertOfflineDownloads: persistentSettings.convertOfflineDownloads === true,
     syncOfflineProgress: persistentSettings.syncOfflineProgress === true,
+    downloadAutoSourcePolicy: getDownloadAutoSourcePolicy(persistentSettings),
+    downloadAutoSourcePriority: normalizeDownloadAutoSourcePriority(
+      persistentSettings.downloadAutoSourcePriority
+    ),
+    downloadAutoSourceSelectedAddons: normalizeStringList(
+      persistentSettings.downloadAutoSourceSelectedAddons
+    ),
+    downloadAutoSourceSelectedPlugins: normalizeStringList(
+      persistentSettings.downloadAutoSourceSelectedPlugins
+    ),
+    downloadAutoSourceSelectedServers: normalizeStringList(
+      persistentSettings.downloadAutoSourceSelectedServers
+    ),
+    downloadAutoSourceAddonsDisabled: persistentSettings.downloadAutoSourceAddonsDisabled === true,
+    downloadAutoSourcePluginsDisabled:
+      persistentSettings.downloadAutoSourcePluginsDisabled === true,
     showOnlyDirectStreams: persistentSettings.showOnlyDirectStreams === true,
     streamDisplayMode: streamDisplayMode(persistentSettings),
     streamCompatibilityFilter: "OFF",
@@ -495,6 +533,7 @@ export function normalizePlayerSettings(settings = {}) {
     ),
     osdClockEnabled: Boolean(persistentSettings.osdClockEnabled ?? DEFAULTS.osdClockEnabled),
     subtitlesEnabled: true,
+    assSubtitleRenderingEnabled: persistentSettings.assSubtitleRenderingEnabled !== false,
     secondaryPreferredAudioLanguage: (() => {
       const normalized = String(
         persistentSettings.secondaryPreferredAudioLanguage ??
@@ -550,6 +589,10 @@ const store = createProfileScopedStore({
 export const PlayerSettingsStore = {
   getDefaults() {
     return normalizePlayerSettings(INITIAL_PLAYER_SETTINGS);
+  },
+
+  hasSavedProfileSettings(profileId) {
+    return hasProfileScopedEntry(KEY, profileId);
   },
 
   getForProfile(profileId) {

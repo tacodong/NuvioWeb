@@ -1,5 +1,6 @@
-import { readRange } from "./range.mjs";
+import { MAX_READ, readRange } from "./range.mjs";
 import { MkvSubtitleCues, CUE_LIMITS } from "./mkvSubtitleCues.mjs";
+import { isAssSubtitleCodec, isSubtitleFontAttachment } from "../assSubtitle.js";
 // Deliberately narrow subtitle demuxer. Never reads an entire movie into RAM.
 import {
   BITMAP_SUBTITLE_MAX_BYTES,
@@ -8,17 +9,33 @@ import {
 } from "./bitmapSubtitleTrack.js";
 
 export const SUBTITLE_LIMITS = Object.freeze({
-  pageBytes: 256 * 1024,
-  pages: 2,
-  scanBytes: 8 * 1024 ** 2,
-  elements: 30000,
-  cues: 512,
+  // Large metadata pages avoid dozens of tiny range round trips for MKV
+  // headers, and often carry the embedded fonts along with them. Three pages
+  // bound the cache to 24 MiB.
+  pageBytes: 8 * 1024 * 1024,
+  pages: 3,
+  scanBytes: 64 * 1024 ** 2,
+  elements: 120000,
+  // ASS signs are overdrawn: one karaoke sequence can use thousands of events
+  // in a few seconds. Windows stay bounded but cover enough time to keep
+  // animations and long-positioned lines alive while the script plays.
+  // Modified ASS OP/ED tracks can carry >13k sign events in one window, and
+  // some releases put megabytes of per-event styling in that window. The caps
+  // stay finite, but large enough to keep the whole track readable.
+  cues: 32768,
   cueBytes: 64 * 1024,
-  windowTextBytes: 256 * 1024,
+  windowTextBytes: 32 * 1024 ** 2,
+  // Aegisub exports with many sign styles and extradata can exceed 256 KiB:
+  // an observed 39-style header was ~383 KiB. Track headers stay bounded
+  // individually and across the whole file.
+  assHeaderBytes: 2 * 1024 * 1024,
+  assHeaderTotalBytes: 8 * 1024 * 1024,
+  attachments: 64,
+  fontBytes: 32 * 1024 ** 2,
   tracks: 128,
-  indexRecords: 16384,
-  textCacheBytes: 256 * 1024,
-  textCacheEntries: 512,
+  indexRecords: 65536,
+  textCacheBytes: 2 * 1024 ** 2,
+  textCacheEntries: 4096,
   ...CUE_LIMITS
 });
 // Fixed-width descriptors, not movie payload: track/start/end/offset/size/id/error.
@@ -33,6 +50,7 @@ const I = {
   number: 0xd7,
   type: 0x83,
   codec: 0x86,
+  codecPrivate: 0x63a2,
   name: 0x536e,
   lang: 0x22b59c,
   ietf: 0x22b59d,
@@ -48,7 +66,12 @@ const I = {
   simple: 0xa3,
   group: 0xa0,
   block: 0xa1,
-  duration: 0x9b
+  duration: 0x9b,
+  attachments: 0x1941a469,
+  attachedFile: 0x61a7,
+  attachmentName: 0x466e,
+  attachmentMime: 0x4660,
+  attachmentData: 0x465c
 };
 const supported = new Set(["S_TEXT/UTF8", "S_TEXT/ASS", "S_TEXT/SSA", "S_TEXT/WEBVTT"]);
 const invalid = () => {
@@ -100,14 +123,63 @@ export class MkvTextSubtitles {
     this.fetcher = fetcher;
     this.stats = stats;
     this.pages = new Map();
+    this.prefetched = [];
     this.scale = 0.001;
     this.tracks = [];
     this.initialized = false;
     this.recordCount = 0;
     this.textCache = new Map();
     this.textCacheBytes = 0;
+    this.attachments = [];
+    this.assHeaderTotalBytes = 0;
     this.indexedBefore = -Infinity;
     this.indexComplete = false;
+  }
+  clearPrefetch() {
+    this.prefetched = [];
+  }
+  prefetchedBytes(at, length) {
+    let low = 0,
+      high = this.prefetched.length - 1,
+      found = -1;
+    while (low <= high) {
+      const mid = (low + high) >> 1;
+      if (this.prefetched[mid].start <= at) {
+        found = mid;
+        low = mid + 1;
+      } else high = mid - 1;
+    }
+    const range = found >= 0 ? this.prefetched[found] : null;
+    if (!range || range.end < at + length) return null;
+    // Callers such as blockRecord use prefix.buffer directly, so hand back a
+    // standalone copy rather than a slice into the prefetched transport range.
+    return range.bytes.slice(at - range.start, at - range.start + length);
+  }
+  async prefetchRanges(spans, signal) {
+    signal?.throwIfAborted();
+    let pending = 0;
+    const clamped = [];
+    for (const span of spans) {
+      const start = Math.max(0, Math.floor(span.start));
+      const end = Math.min(this.stats.size, Math.ceil(span.end));
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
+      clamped.push({ start, end });
+      pending += end - start;
+    }
+    if ((this.stats.bytes || 0) - (this.readStart || 0) + pending > SUBTITLE_LIMITS.scanBytes)
+      throw Error("subtitle-scan-budget");
+    const entries = [];
+    for (const { start, end } of clamped) {
+      signal?.throwIfAborted();
+      for (let at = start; at < end; at += MAX_READ) {
+        const stop = Math.min(end, at + MAX_READ);
+        const bytes = await readRange(this.url, at, stop, signal, this.stats, this.fetcher);
+        signal?.throwIfAborted();
+        entries.push({ start: at, end: stop, bytes });
+      }
+    }
+    this.prefetched.push(...entries);
+    this.prefetched.sort((a, b) => a.start - b.start);
   }
   async bytes(at, length, signal) {
     signal?.throwIfAborted();
@@ -119,6 +191,8 @@ export class MkvTextSubtitles {
       at + length > this.stats.size
     )
       invalid();
+    const prefetched = this.prefetchedBytes(at, length);
+    if (prefetched) return prefetched;
     const out = new Uint8Array(length);
     for (let n = 0; n < length;) {
       signal?.throwIfAborted();
@@ -177,8 +251,27 @@ export class MkvTextSubtitles {
       .decode(await this.bytes(e.start, e.end - e.start, signal))
       .replace(/\0+$/, "");
   }
+  async assHeaderText(e, signal) {
+    const length = e.end - e.start;
+    if (length <= 0 || length > SUBTITLE_LIMITS.assHeaderBytes) return "";
+    const bytes = new Uint8Array(length);
+    for (let at = 0; at < length; at += SUBTITLE_LIMITS.cueBytes) {
+      const part = await this.bytes(
+        e.start + at,
+        Math.min(SUBTITLE_LIMITS.cueBytes, length - at),
+        signal
+      );
+      bytes.set(part, at);
+    }
+    try {
+      return new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/^\uFEFF/, "");
+    } catch {
+      return "";
+    }
+  }
   async open(signal) {
     this.elements = 0;
+    this.assHeaderTotalBytes = 0;
     this.readStart = this.stats.bytes || 0;
     await readRange(this.url, 0, 1, signal, this.stats, this.fetcher);
     let segment;
@@ -208,6 +301,8 @@ export class MkvTextSubtitles {
         }
       } else if (e.id === I.tracks) {
         await this.readTracks(e, signal);
+      } else if (e.id === I.attachments) {
+        await this.readAttachments(e, signal);
       } else if (e.id === 0x114d9b74) {
         await this.cueIndex.head(e, signal);
       } else if (e.id === 0x1c53bb6b) {
@@ -243,12 +338,14 @@ export class MkvTextSubtitles {
         encoded: false,
         scaled: false
       };
+      let codecPrivate = null;
       for (let p = entry.start; p < entry.end;) {
         const e = await this.header(p, entry.end, signal);
         p = e.end;
         if (e.id === I.number) t.id = await this.uint(e, signal);
         else if (e.id === I.type) t.type = await this.uint(e, signal);
         else if (e.id === I.codec) t.codec = await this.text(e, signal);
+        else if (e.id === I.codecPrivate) codecPrivate = e;
         else if (e.id === I.name) t.name = await this.text(e, signal);
         else if (e.id === I.ietf) {
           t.language = await this.text(e, signal);
@@ -277,6 +374,16 @@ export class MkvTextSubtitles {
           this.tracks.some((x) => x.id === t.id)
         )
           invalid();
+        if (isAssSubtitleCodec(t.codec) && codecPrivate) {
+          const headerBytes = codecPrivate.end - codecPrivate.start;
+          if (
+            headerBytes <= SUBTITLE_LIMITS.assHeaderBytes &&
+            (this.assHeaderTotalBytes || 0) + headerBytes <= SUBTITLE_LIMITS.assHeaderTotalBytes
+          ) {
+            t.assHeader = await this.assHeaderText(codecPrivate, signal);
+            this.assHeaderTotalBytes = (this.assHeaderTotalBytes || 0) + headerBytes;
+          }
+        }
         t.supported = supported.has(t.codec) && !t.encoded && !t.scaled;
         t.reason = t.supported
           ? null
@@ -288,6 +395,125 @@ export class MkvTextSubtitles {
         this.tracks.push(t);
       }
     }
+  }
+  async readAttachments(parent, signal) {
+    for (let at = parent.start; at < parent.end;) {
+      const entry = await this.header(at, parent.end, signal);
+      at = entry.end;
+      if (entry.id !== I.attachedFile) continue;
+      if (this.attachments.length >= SUBTITLE_LIMITS.attachments) {
+        throw Error("subtitle-attachment-budget");
+      }
+      const file = { name: "", mime: "", data: null };
+      for (let p = entry.start; p < entry.end;) {
+        const e = await this.header(p, entry.end, signal);
+        p = e.end;
+        if (e.id === I.attachmentName) file.name = await this.text(e, signal);
+        else if (e.id === I.attachmentMime) file.mime = await this.text(e, signal);
+        else if (e.id === I.attachmentData) file.data = e;
+      }
+      if (!file.data || file.data.end <= file.data.start) continue;
+      this.attachments.push({
+        name: file.name,
+        mime: file.mime,
+        start: file.data.start,
+        end: file.data.end,
+        size: file.data.end - file.data.start
+      });
+    }
+  }
+  fontAttachments() {
+    return this.attachments.filter((file) => isSubtitleFontAttachment(file));
+  }
+  cachedPageBytes(start, end) {
+    // Reuse the large pages open() already fetched instead of downloading the
+    // same font bytes again; return null to let the caller batch a range read.
+    const pageBytes = SUBTITLE_LIMITS.pageBytes;
+    if (end <= start) return new Uint8Array(0);
+    const first = Math.floor(start / pageBytes) * pageBytes;
+    for (let base = first; base < end; base += pageBytes) {
+      if (!this.pages.has(base)) return null;
+    }
+    const out = new Uint8Array(end - start);
+    for (let base = first; base < end; base += pageBytes) {
+      const page = this.pages.get(base);
+      const from = Math.max(base, start);
+      const to = Math.min(base + pageBytes, end);
+      out.set(page.subarray(from - base, to - base), from - start);
+    }
+    return out;
+  }
+
+  async readFontAttachments(signal) {
+    const files = this.fontAttachments();
+    const total = files.reduce((sum, file) => sum + file.size, 0);
+    if (total > SUBTITLE_LIMITS.fontBytes) throw Error("subtitle-font-budget");
+    // Matroska stores attachments back to back. Fetching one range per font
+    // makes a set of dozens of small fonts take dozens of HTTP round trips.
+    // Merge adjacent files into 8 MiB reads, keeping only the fonts ourselves;
+    // an unusually large single font still falls back to chunked reads. Cached
+    // metadata pages win first, so the common case adds no requests at all.
+    const operations = [];
+    let group = null;
+    for (const file of files) {
+      if (file.size > MAX_READ) {
+        if (group) {
+          operations.push(group);
+          group = null;
+        }
+        operations.push({ files: [file], start: file.start, end: file.end, chunked: true });
+        continue;
+      }
+      if (!group || file.start - group.end > 64 * 1024 || file.end - group.start > MAX_READ) {
+        if (group) operations.push(group);
+        group = { files: [], start: file.start, end: file.end };
+      }
+      group.files.push(file);
+      group.end = Math.max(group.end, file.end);
+    }
+    if (group) operations.push(group);
+    const fonts = [];
+    for (const operation of operations) {
+      const cached = this.cachedPageBytes(operation.start, operation.end);
+      if (!cached && operation.chunked) {
+        const file = operation.files[0];
+        const bytes = new Uint8Array(file.size);
+        for (let at = 0; at < file.size; at += MAX_READ) {
+          const end = Math.min(file.size, at + MAX_READ);
+          const part = await readRange(
+            this.url,
+            file.start + at,
+            file.start + end,
+            signal,
+            this.stats,
+            this.fetcher
+          );
+          bytes.set(part, at);
+        }
+        fonts.push({ name: file.name, mime: file.mime, bytes });
+        continue;
+      }
+      const groupBytes =
+        cached ||
+        (await readRange(
+          this.url,
+          operation.start,
+          operation.end,
+          signal,
+          this.stats,
+          this.fetcher
+        ));
+      for (const file of operation.files) {
+        const offset = file.start - operation.start;
+        fonts.push({
+          name: file.name,
+          mime: file.mime,
+          bytes: groupBytes.slice(offset, offset + file.size)
+        });
+      }
+    }
+    this.stats.subtitleFontBytes = total;
+    return fonts;
   }
   updateIndexStats() {
     const cueBytes = this.cueIndex?.storage?.byteLength || 0;
@@ -484,12 +710,20 @@ export class MkvTextSubtitles {
       this.stats.subtitleTextCacheHits++;
       return cached;
     }
-    const text = plainSubtitle(
-      new TextDecoder("utf-8", { fatal: true }).decode(await this.bytes(offset, size, signal)),
-      codec
+    const raw = new TextDecoder("utf-8", { fatal: true }).decode(
+      await this.bytes(offset, size, signal)
     );
+    const text = plainSubtitle(raw, codec);
+    const ass = isAssSubtitleCodec(codec) ? raw : null;
     // Account UTF-16 storage conservatively as well as encoded transfer bytes.
-    cached = { text, bytes: new TextEncoder().encode(text).length, memory: text.length * 2 };
+    // ASS keeps the packet for libass alongside the flattened text used by
+    // dialogue search and timing helpers.
+    cached = {
+      text,
+      ...(ass ? { ass } : {}),
+      bytes: new TextEncoder().encode(ass ? `${text}\n${ass}` : text).length,
+      memory: (text.length + (ass?.length || 0)) * 2
+    };
     while (
       this.textCache.size &&
       (this.textCache.size >= SUBTITLE_LIMITS.textCacheEntries ||
@@ -508,8 +742,23 @@ export class MkvTextSubtitles {
   }
   async timeline(trackId, signal) {
     if (!this.initialized) throw Error("subtitle-not-open");
+    this.clearPrefetch();
     this.readStart = this.stats.bytes || 0;
-    return this.cueIndex.timeline(trackId, signal);
+    try {
+      return await this.cueIndex.timeline(trackId, signal);
+    } finally {
+      this.clearPrefetch();
+    }
+  }
+  nextIndexedCueStart(trackId, start) {
+    let next = Infinity;
+    for (let i = 0; i < this.recordCount; i++) {
+      const n = i * RECORD_FIELDS;
+      if (this.index[n] !== trackId) continue;
+      const candidate = this.index[n + 1];
+      if (candidate > start && candidate < next) next = candidate;
+    }
+    return Number.isFinite(next) ? next : null;
   }
   async window(trackId, time, { ahead = 25, behind = 2, signal } = {}) {
     signal?.throwIfAborted();
@@ -527,8 +776,10 @@ export class MkvTextSubtitles {
       behind > 10
     )
       invalid();
+    this.clearPrefetch();
     this.elements = 0;
     this.readStart = this.stats.bytes || 0;
+    const requestCountStart = this.stats.rangeAttempts || 0;
     const from = Math.max(0, time - behind),
       to = time + ahead,
       cues = [];
@@ -543,8 +794,13 @@ export class MkvTextSubtitles {
       this.stats.subtitleIndexMethod = fallback ? "sequential" : "container-cues";
       if (!fallback) {
         this.stats.subtitleIndexHit = hadCatalog;
+        const candidates = this.cueIndex.candidates(trackId, from, to);
+        // The parsed catalog no longer needs its raw Cues element. Release it
+        // before batching the much smaller cue-block reads for this window.
+        this.clearPrefetch();
+        await this.cueIndex.prefetchCandidates(candidates, signal);
         const seen = new Set();
-        for (const candidate of this.cueIndex.candidates(trackId, from, to)) {
+        for (const candidate of candidates) {
           const record = await this.cueIndex.resolve(candidate, track, signal);
           if (seen.has(record[5])) continue;
           seen.add(record[5]);
@@ -557,6 +813,9 @@ export class MkvTextSubtitles {
                   ? "subtitle-duration-unavailable"
                   : "subtitle-cue-budget"
             );
+          // Cues entries can omit their duration. Their block has just supplied
+          // it, so drop a recent-start candidate that already ended.
+          if (record[2] <= from || record[1] >= to) continue;
           const cached = await this.textFor(record, track.codec, signal);
           textBytes += cached.bytes;
           if (textBytes > SUBTITLE_LIMITS.windowTextBytes) throw Error("subtitle-window-budget");
@@ -565,10 +824,12 @@ export class MkvTextSubtitles {
               id: `${trackId}-${record[5]}`,
               start: Math.max(0, record[1]),
               end: record[2],
-              text: cached.text
+              text: cached.text,
+              ...(cached.ass ? { ass: cached.ass } : {})
             });
         }
       } else {
+        this.clearPrefetch();
         await this.extendIndex(to, signal, { trackId, from });
         for (let i = 0; i < this.recordCount; i++) {
           signal?.throwIfAborted();
@@ -576,8 +837,11 @@ export class MkvTextSubtitles {
             [id, start, end, , , , error] = record;
           if (id !== track.id) continue;
           if (error === 1) throw Error("subtitle-lacing-unsupported");
-          if (error === 2) throw Error("subtitle-duration-unavailable");
-          if (end <= from || start >= to) continue;
+          const effectiveEnd =
+            error === 2
+              ? (this.nextIndexedCueStart(track.id, start) ?? start + CUE_LIMITS.implicitCueSeconds)
+              : end;
+          if (effectiveEnd <= from || start >= to) continue;
           if (error === 3) throw Error("subtitle-cue-budget");
           const cached = await this.textFor(record, track.codec, signal);
           textBytes += cached.bytes;
@@ -587,14 +851,17 @@ export class MkvTextSubtitles {
             cues.push({
               id: `${track.id}-${record[5]}`,
               start: Math.max(0, start),
-              end,
-              text: cached.text
+              end: effectiveEnd,
+              text: cached.text,
+              ...(cached.ass ? { ass: cached.ass } : {})
             });
         }
       }
     } finally {
+      this.clearPrefetch();
       this.updateIndexStats();
       this.stats.subtitleWindowReadBytes = (this.stats.bytes || 0) - this.readStart;
+      this.stats.subtitleWindowRequests = (this.stats.rangeAttempts || 0) - requestCountStart;
       this.stats.subtitleWindowElements = this.elements;
       this.stats.subtitleWindowTextBytes = textBytes;
     }

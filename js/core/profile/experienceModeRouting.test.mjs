@@ -38,9 +38,34 @@ test("fresh playback defaults leave saved and legacy settings intact", () => {
   assert.equal(fresh.filenamePlaybackRoutingEnabled, true);
   assert.deepEqual(filenameStreamFilter(fresh), ["all"]);
   assert.deepEqual(filenameStreamFilter({ ...fresh, mediabunnyMode: "process" }), ["all"]);
-  assert.equal(StreamBadgeSettingsStore.getForProfile("2").showPlaybackLabels, false);
+  assert.equal(StreamBadgeSettingsStore.getForProfile("2").showPlaybackLabels, true);
   assert.deepEqual(PlayerSettingsStore.getForProfile("1"), saved);
   assert.equal(StreamBadgeSettingsStore.getForProfile("1").showPlaybackLabels, true);
+});
+
+test("fresh playback mode follows the device while saved modes are retained", async (t) => {
+  storage.clear();
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  t.after(() => {
+    if (navigator) Object.defineProperty(globalThis, "navigator", navigator);
+    else delete globalThis.navigator;
+  });
+
+  for (const [device, userAgent, expected] of [
+    ["desktop", "Windows", "decode"],
+    ["phone", "Android Mobile", "process"],
+    ["tablet", "iPad", "process"]
+  ]) {
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { userAgent } });
+    const { PlayerSettingsStore: store } = await import(
+      `../../data/local/playerSettingsStore.js?${device}`
+    );
+    assert.equal(store.getDefaults().mediabunnyMode, expected, device);
+    assert.equal(store.getForProfile(device).mediabunnyMode, expected, device);
+    const selected = expected === "decode" ? "process" : "decode";
+    store.setForProfile(device, { mediabunnyMode: selected }, { silentSync: true });
+    assert.equal(store.getForProfile(device).mediabunnyMode, selected, device);
+  }
 });
 
 test("new and existing profiles enter Home without an onboarding screen", async (t) => {
@@ -57,4 +82,13 @@ test("new and existing profiles enter Home without an onboarding screen", async 
   storage.clear();
   assert.equal(await resolveExperienceRoute("2", { pullRemoteSettings: false }), "home");
   assert.equal(ExperienceModeStore.getForProfile("2").mode, "ADVANCED");
+});
+
+test("Quick Setup is pending for a new profile until it is marked seen", () => {
+  storage.clear();
+  assert.equal(ExperienceModeStore.needsQuickSetup("1"), true);
+  ExperienceModeStore.markQuickSetupSeen("1", { silentSync: true });
+  assert.equal(ExperienceModeStore.needsQuickSetup("1"), false);
+  ExperienceModeStore.markQuickSetupPending("1");
+  assert.equal(ExperienceModeStore.needsQuickSetup("1"), true);
 });
