@@ -51,6 +51,80 @@ export function place(p, { from, to }, pxPerHour) {
   return { left: (start - from) * k, width: (end - start) * k, clipped: p.start < from };
 }
 
+/** A row's blocks inside a window: programmes clipped to it, and the gaps between them. */
+export function guideCells(programmes = [], from, to) {
+  const cells = [];
+  let cursor = from;
+  for (const p of programmes) {
+    const start = Math.max(cursor, p.start);
+    const end = Math.min(to, p.end);
+    if (end <= start) continue;
+    if (start > cursor) cells.push({ start: cursor, end: start, programme: null });
+    cells.push({ start, end, programme: p });
+    cursor = end;
+  }
+  if (cursor < to) cells.push({ start: cursor, end: to, programme: null });
+  return cells;
+}
+
+export const DAY = 24 * HOUR;
+const FUTURE_DAYS = 3;
+/** How far the guide can be browsed: the archive (one to seven days) back and three days ahead. */
+export function guideBounds(now, archiveDays = 0) {
+  const back = Math.min(7, Math.max(1, archiveDays));
+  return { min: slotStart(now - back * DAY), max: slotStart(now + FUTURE_DAYS * DAY) };
+}
+
+/** The 12-hour window to load so `time` sits three hours into it, kept inside the bounds. */
+export function windowAround(time, { min, max }) {
+  const from = Math.max(min, Math.min(slotStart(time) - 3 * HOUR, max - MAX_WINDOW));
+  return { from, to: from + MAX_WINDOW };
+}
+
+export const dayStart = (ms, plus = 0) => {
+  const d = new Date(ms);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + plus).getTime();
+};
+
+/** Local midnights from the first to the last browsable day. */
+export function guideDays({ min, max }) {
+  const days = [];
+  for (let i = 0, t = dayStart(min); t < max; t = dayStart(min, ++i)) days.push(t);
+  return days;
+}
+
+export function dayLabel(ms, now) {
+  const day = dayStart(ms);
+  if (day === dayStart(now)) return "Today";
+  if (day === dayStart(now, -1)) return "Yesterday";
+  if (day === dayStart(now, 1)) return "Tomorrow";
+  return new Date(ms).toLocaleDateString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric"
+  });
+}
+
+const LIVE_MARK = /\s*(?:[([]live[)\]]|\u1d38\u1da6\u1d5b\u1d49)\s*$|^live:\s+/i;
+const NEW_MARK = /\s*(?:[([]new[)\]]|\u1d3a\u1d49\u02b7)\s*$|^new:\s+/i;
+/** Takes a provider's LIVE and NEW marks off a title so they can be drawn as tags. */
+export function titleMarks(programme) {
+  let title = String(programme?.title || "").trim();
+  let live = false;
+  let isNew = programme?.new === true;
+  for (let i = 0; i < 2; i++) {
+    if (LIVE_MARK.test(title)) {
+      live = true;
+      title = title.replace(LIVE_MARK, "");
+    }
+    if (NEW_MARK.test(title)) {
+      isNew = true;
+      title = title.replace(NEW_MARK, "");
+    }
+  }
+  return { title: title.trim() || String(programme?.title || ""), live, isNew };
+}
+
 export function chunks(list, size = MAX_GUIDE_IDS) {
   const out = [];
   for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));

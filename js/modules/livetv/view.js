@@ -23,6 +23,25 @@ function remembered() {
 const focusable = "button:not(:disabled),a[href],input,select:not(:disabled),textarea,summary";
 const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
+/** A guide block can reach far past its row's visible part; steer by the part on screen, if any. */
+function visibleRect(node) {
+  const rect = node.getBoundingClientRect();
+  const pane = node.classList.contains("mtv-cell") && node.closest(".mtv-tracks");
+  if (!pane) return rect;
+  const view = pane.getBoundingClientRect();
+  const left = Math.max(rect.left, view.left);
+  const right = Math.min(rect.right, view.right);
+  if (right <= left) return rect;
+  return {
+    left,
+    right,
+    top: rect.top,
+    bottom: rect.bottom,
+    width: right - left,
+    height: rect.height
+  };
+}
+
 /** Remote-friendly arrow navigation: focus the nearest control in the pressed direction. */
 function moveFocus(event) {
   const dir = directions[event.key];
@@ -30,15 +49,15 @@ function moveFocus(event) {
   if (!dir || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(from.tagName) && (dir[0] || from.tagName !== "INPUT"))
     return;
-  const root = event.currentTarget;
-  const a = from.getBoundingClientRect();
+  const root = event.currentTarget.querySelector('[aria-modal="true"]') || event.currentTarget;
+  const a = visibleRect(from);
   const ax = a.left + a.width / 2;
   const ay = a.top + a.height / 2;
   let best = null;
   let bestScore = Infinity;
   for (const node of root.querySelectorAll(focusable)) {
     if (node === from) continue;
-    const b = node.getBoundingClientRect();
+    const b = visibleRect(node);
     if (!b.width || !b.height) continue;
     const dx = b.left + b.width / 2 - ax;
     const dy = b.top + b.height / 2 - ay;
@@ -102,6 +121,8 @@ function App({
   // Hosts without the playlists API answer 404; they keep the plain "no sources" message.
   const [editable, setEditable] = useState(false);
   const [childBack, setChildBack] = useState(null);
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -155,7 +176,7 @@ function App({
   useEffect(() => () => bindBack(null), []);
 
   const virtualGroups = [
-    recent.length && { id: RECENT, name: "Recently watched", channelCount: recent.length },
+    recent.length && { id: RECENT, name: "Recents", channelCount: recent.length },
     favorites.size && { id: FAVORITES, name: "Favorites", channelCount: favorites.size }
   ].filter(Boolean);
   const sourceGroups = allGroups.filter((g) => g.sourceId === source);
@@ -207,7 +228,14 @@ function App({
       if (rows.some((row) => ids.has(row.id))) updateFavorites(ids, rows);
     },
     favorites,
-    toggleFavorite
+    toggleFavorite,
+    searching,
+    setSearching: (on) => {
+      setSearching(on);
+      if (!on) setQuery("");
+    },
+    query,
+    setQuery
   };
   const ready = sources.length > 0;
   const reload = () => {
@@ -217,7 +245,16 @@ function App({
     setRetry(retry + 1);
   };
   const empty = editable && !ready && !status && !error;
-  const shared = { api, catalog, tune, playing };
+  const nav = {
+    back: hostNavigation ? null : back,
+    openGuide: () => setRoute("guide"),
+    openChannels: () => setRoute("home"),
+    openPlaylists: editable && (() => setRoute("playlists")),
+    openSports: openSports || (() => setRoute("sports")),
+    reload,
+    bindBack: (fn) => setChildBack(() => fn)
+  };
+  const shared = { api, catalog, nav, tune, playing };
   return h(
     "main",
     { class: hostNavigation ? "ltv has-nav" : "ltv", onKeyDown: moveFocus },
@@ -252,16 +289,10 @@ function App({
             ...controls
           })
         : route === "guide" && ready
-          ? h(TvGuide, { ...shared, close: () => setRoute("home") })
+          ? h(TvGuide, shared)
           : error && !ready
             ? h("h1", { class: "ltv-title" }, "Live TV")
-            : h(Home, {
-                ...shared,
-                back: hostNavigation ? null : back,
-                openGuide: () => setRoute("guide"),
-                openPlaylists: editable && (() => setRoute("playlists")),
-                openSports: openSports || (() => setRoute("sports"))
-              }),
+            : ready && h(Home, shared),
     (playing || status) &&
       h("p", { role: "status", class: "ltv-toast" }, playing ? "Opening channel…" : status),
     error &&

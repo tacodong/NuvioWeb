@@ -25,7 +25,12 @@ The pilot Node service is separate from this repository. Its `createPilotServer(
 
 ## Live TV home and TV Guide
 
-The screens follow the Nuvio+IPTV desktop layout, drawn with the host theme's CSS variables and scoped under `.ltv` (`styles.js`). **Live TV** has a tool row (Search, Guide, Sports; desktop tools without a web backend are omitted), a playlist pill, a group rail and channel rows with logo, number, now-playing title, progress and the next programme. **TV Guide** has a now-playing panel, the group rail and a half-hour grid with a now-line and Earlier/Later controls; a live block tunes the channel, an archived block with `catchup` replays it, and other blocks only update the panel.
+The screens follow Nuvio+IPTV's **Modern** desktop interface (`modern.js`, `tvguide.js`, `home.js`), drawn with the host theme's CSS variables and scoped under `.ltv` (`styles.js`, `modernStyles.js`). Both pages share a top bar (Guide, Channels, search, tools, playlist) and the group list.
+
+- **TV Guide** has a details panel, a group column that can be hidden and a time axis that pans freely. It loads 12 hours at a time and moves that window as you reach its edge, from the longest channel archive (one to seven days) back to three days ahead. The bar has day, now, Earlier and Later buttons; Page Up and Page Down move two hours. A live show tunes the channel, an archived one with `catchup` replays it, and any other opens its details.
+- **Channels** has the groups, the group's channels and a card for the highlighted channel. **Options** (or a right click) offers Watch, Start over, favorites and Past shows by day.
+- Below 1100 px the details card gives way to a button on each row; below 900 px the groups become a scrolling row and menus open from the bottom.
+- Not ported from the desktop app: programme artwork, the preview window (off by default there), quality badges, group and channel editing, recording, multi-view and the display settings. Channel names wrap instead of being cut.
 
 - `GET /api/livetv/guide?channelIds=…&from=…&to=…` loads now/next for the visible channels, at most 200 IDs per request and a 12-hour window (`epg.js` holds the window, placement and now/next maths).
 - `GET /api/livetv/favorites` and `PUT`/`DELETE /api/livetv/favorites/{channelId}` (with `X-Nuvio-Profile`) back the star on each row and the Favorites group. The server returns channel IDs only, so the module keeps each profile's favourite channel details in local storage (`livetv:favorites:<profile>`) and drops entries the server no longer lists.

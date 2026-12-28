@@ -196,3 +196,59 @@ test("league tables rank by win percentage or points", async () => {
   assert.match(table.rows[0].teamKey, /^[\w-]{22}$/);
   await assert.rejects(leagueTable("guide/wwe", null), /Unsupported/);
 });
+
+test("guide cells clip programmes to the window and fill the gaps", async () => {
+  const { guideCells } = await import("./epg.js");
+  const a = { start: 0, end: 20 };
+  const b = { start: 30, end: 90 };
+  assert.deepEqual(guideCells([a, b], 10, 60), [
+    { start: 10, end: 20, programme: a },
+    { start: 20, end: 30, programme: null },
+    { start: 30, end: 60, programme: b }
+  ]);
+  assert.deepEqual(guideCells([], 0, 5), [{ start: 0, end: 5, programme: null }]);
+  // Overlapping listings never draw on top of each other.
+  assert.deepEqual(
+    guideCells([a, { start: 10, end: 40 }], 0, 40).map((c) => [c.start, c.end]),
+    [
+      [0, 20],
+      [20, 40]
+    ]
+  );
+});
+
+test("the guide window is twelve hours, holds the wanted time and stays in bounds", async () => {
+  const { guideBounds, guideDays, windowAround, dayStart, HOUR, DAY, MAX_WINDOW } =
+    await import("./epg.js");
+  const now = new Date(2026, 11, 28, 12, 10).getTime();
+  const bounds = guideBounds(now, 30);
+  assert.ok(now - bounds.min >= 7 * DAY && now - bounds.min < 7 * DAY + HOUR);
+  assert.ok(now - guideBounds(now).min < DAY + HOUR);
+  for (const time of [bounds.min, now, bounds.max - HOUR]) {
+    const win = windowAround(time, bounds);
+    assert.equal(win.to - win.from, MAX_WINDOW);
+    assert.ok(win.from >= bounds.min && win.to <= bounds.max);
+    assert.ok(time >= win.from && time < win.to);
+  }
+  const days = guideDays(guideBounds(now));
+  assert.deepEqual(
+    days,
+    [-1, 0, 1, 2, 3].map((n) => dayStart(now, n))
+  );
+});
+
+test("provider marks come off titles once", async () => {
+  const { titleMarks } = await import("./epg.js");
+  assert.deepEqual(titleMarks({ title: "Morning in America ᴸᶦᵛᵉ (New)" }), {
+    title: "Morning in America",
+    live: true,
+    isNew: true
+  });
+  assert.deepEqual(titleMarks({ title: "Live: Final" }), {
+    title: "Final",
+    live: true,
+    isNew: false
+  });
+  for (const title of ["Live at Five", "New Girl", "Alive"])
+    assert.deepEqual(titleMarks({ title }), { title, live: false, isNew: false });
+});

@@ -27,6 +27,9 @@ const paths = {
     "M3 3l18 18M10.6 6.1A9.6 9.6 0 0 1 12 6c6 0 9.5 6 9.5 6a16 16 0 0 1-2.9 3.5M6.6 6.6C3.9 8.3 2.5 12 2.5 12S6 18.5 12 18.5c1.6 0 3-.4 4.2-1.1",
   bell: "M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0",
   now: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3.5 2",
+  calendar: "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5",
+  tune: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5",
+  more: "M7.5 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM20.5 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0z",
   play: "M7 4.5v15l12-7.5z",
   preview: "M3 5h18v14H3zM12 12h6v4h-6z",
   replay: "M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4M10 9l5 3-5 3z",
@@ -35,7 +38,7 @@ const paths = {
   trophy:
     "M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94.63 1.5 1.98 2.63 3.61 2.96V19H7v2h10v-2h-4v-3.1c1.63-.33 2.98-1.46 3.61-2.96C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2zM5 8V7h2v3.82C5.84 10.4 5 9.3 5 8zm14 0c0 1.3-.84 2.4-2 2.82V7h2v1z"
 };
-const solid = new Set(["trophy", "play"]);
+const solid = new Set(["trophy", "play", "more"]);
 
 export function Icon({ name, size = 24, fill = false }) {
   return h(

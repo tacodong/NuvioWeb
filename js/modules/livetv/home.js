@@ -1,70 +1,138 @@
 // Live TV / Sports features modelled on Nuvio+IPTV by homelessbrian (GPL-3.0) — see docs/livetv-module.md
+// The Modern Channels page: groups, the group's channels, and what the highlighted one shows.
 import { h } from "preact";
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "./icons.js";
-import { clock, guideWindow, nowNext, progress } from "./epg.js";
-import {
-  Bar,
-  EMPTY,
-  GroupRail,
-  IconButton,
-  Logo,
-  SourcePill,
-  useChannels,
-  useGuide,
-  useNow
-} from "./parts.js";
+import { clock, guideWindow, minutesLeft, nowNext, progress, titleMarks } from "./epg.js";
+import { Bar, EMPTY, Logo, useChannels, useGuide, useNow } from "./parts.js";
+import { ChannelMenu, Groups, More, Pill, Tag, TopBar, memo, pastLabel } from "./modern.js";
 
-function ChannelRow({ channel, programmes, now, favorite, toggleFavorite, tune, disabled }) {
-  const { now: current, next } = nowNext(programmes, now);
+const PAGE = 60;
+
+const ChannelRow = memo(function ChannelRow({ channel, programmes, now, picked, favorite, act }) {
+  const { now: current } = nowNext(programmes, now);
+  const marks = current && titleMarks(current);
   return h(
     "div",
-    { class: "ltv-row" },
+    {
+      class: `mtv-chan${picked ? " is-picked" : ""}${favorite ? " is-favorite" : ""}`,
+      onMouseEnter: () => act.current.pick(channel),
+      onContextMenu: (e) => {
+        e.preventDefault();
+        act.current.menu(channel);
+      }
+    },
     h(
       "button",
-      { type: "button", class: "ltv-rowbtn", disabled, onClick: () => tune(channel) },
+      {
+        type: "button",
+        class: "mtv-chanbtn",
+        onFocus: () => act.current.pick(channel),
+        onClick: () => act.current.tune(channel)
+      },
+      channel.number != null && h("span", { class: "mtv-num" }, channel.number),
       h(Logo, { channel }),
       h(
         "span",
-        { class: "ltv-rowmain" },
+        { class: "mtv-chantext" },
         h(
           "span",
-          { class: "ltv-line" },
-          channel.number != null && h("span", { class: "ltv-num" }, channel.number),
-          h("span", { class: "ltv-name" }, channel.name)
+          null,
+          h("b", null, channel.name),
+          channel.catchupDays > 0 && h(Icon, { name: "history", size: 15 })
         ),
-        current
-          ? [
-              h("span", { class: "ltv-now", key: "n" }, current.title),
-              h(Bar, { key: "b", value: progress(current, now) }),
-              next &&
-                h("span", { class: "ltv-next", key: "x" }, `${clock(next.start)}  ${next.title}`)
-            ]
-          : h("span", { class: "ltv-next" }, channel.group || "No guide information")
+        marks &&
+          h(
+            "small",
+            null,
+            h("span", null, marks.title),
+            marks.live && h(Tag, { kind: "live" }, "LIVE"),
+            marks.isNew && h(Tag, { kind: "new" }, "NEW")
+          )
       )
     ),
-    toggleFavorite &&
-      h(
-        "button",
-        {
-          type: "button",
-          class: "ltv-star",
-          "aria-pressed": favorite,
-          "aria-label": favorite
-            ? `Remove ${channel.name} from favourites`
-            : `Add ${channel.name} to favourites`,
-          onClick: () => toggleFavorite(channel)
-        },
-        h(Icon, { name: "star", size: 18, fill: favorite })
-      )
+    h(
+      "button",
+      {
+        type: "button",
+        class: "mtv-star",
+        "aria-pressed": favorite,
+        "aria-label": favorite
+          ? `Remove ${channel.name} from favorites`
+          : `Add ${channel.name} to favorites`,
+        onClick: () => act.current.star(channel)
+      },
+      h(Icon, { name: "star", size: 20, fill: favorite })
+    ),
+    h(
+      "button",
+      {
+        type: "button",
+        class: "mtv-chanmore",
+        "aria-label": `Options for ${channel.name}`,
+        onClick: () => act.current.menu(channel)
+      },
+      h(Icon, { name: "more", size: 20 })
+    )
+  );
+});
+
+function Showing({ programme, now, next, channel }) {
+  const marks = titleMarks(programme);
+  return h(
+    "div",
+    { class: `mtv-show${next ? " is-next" : ""}` },
+    h(
+      "div",
+      null,
+      h("time", null, clock(programme.start)),
+      h(Tag, { kind: next ? "" : "live" }, next ? "NEXT" : "LIVE")
+    ),
+    h(
+      "div",
+      null,
+      h("b", null, marks.title, " ", marks.isNew && h(Tag, { kind: "new" }, "NEW")),
+      h("small", null, next ? programme.subtitle : programme.subtitle || channel.name),
+      !next && h(Bar, { value: progress(programme, now) }),
+      !next && h("small", null, `${minutesLeft(programme, now)} min left`),
+      !next && programme.description && h("p", null, programme.description)
+    )
   );
 }
 
-export function Home({ api, catalog, back, openGuide, openSports, openPlaylists, tune, playing }) {
-  const { groups, group, selectGroup, virtual, remember, favorites, toggleFavorite } = catalog;
-  const [searching, setSearching] = useState(false);
-  const [query, setQuery] = useState("");
-  const [limit, setLimit] = useState(60);
+function Info({ channel, programmes, now, menu }) {
+  if (!channel)
+    return h("aside", { class: "mtv-card mtv-info" }, h("b", null, "Pick a channel to watch"));
+  const { now: current, next } = nowNext(programmes, now);
+  return h(
+    "aside",
+    { class: "mtv-card mtv-info", "aria-label": "Channel details" },
+    h("div", { class: "mtv-art" }, h(Logo, { key: channel.id, channel })),
+    h(
+      "div",
+      { class: "mtv-shows" },
+      !current &&
+        h("div", null, h("b", null, channel.name), h("small", null, "No guide for this channel")),
+      current && h(Showing, { programme: current, now, channel }),
+      next && h(Showing, { programme: next, now, channel, next: true })
+    ),
+    h(
+      "footer",
+      null,
+      channel.catchupDays > 0
+        ? h(Pill, { icon: "history", onClick: () => menu(channel, true) }, pastLabel(channel))
+        : h("small", null, "Right-click a channel for options"),
+      h(Pill, { icon: "more", onClick: () => menu(channel) }, "Options")
+    )
+  );
+}
+
+export function Home({ api, catalog, nav, tune, playing }) {
+  const { group, virtual, remember, favorites, toggleFavorite, searching, query } = catalog;
+  const [limit, setLimit] = useState(PAGE);
+  const [picked, setPicked] = useState(null);
+  const [menu, setMenu] = useState(null);
+  const list = useRef(null);
   const now = useNow();
   const q = searching ? query.trim() : "";
   const { rows, status, error } = useChannels(
@@ -75,94 +143,58 @@ export function Home({ api, catalog, back, openGuide, openSports, openPlaylists,
     remember,
     EMPTY[group?.id]
   );
+  useEffect(() => {
+    setLimit(PAGE);
+    setPicked(null);
+    if (list.current) list.current.scrollTop = 0;
+  }, [group?.id, q]);
   const shown = rows.slice(0, limit);
   const { from, to } = guideWindow(now, { back: 1, hours: 4 });
-  const guide = useGuide(api, shown, from, to);
-  const tools = [
-    ["search", searching ? "Close" : "Search", () => setSearching(!searching), searching],
-    ["guide", "Guide", openGuide],
-    openSports && ["trophy", "Sports", openSports],
-    openPlaylists && ["list", "Playlists", openPlaylists]
-  ].filter(Boolean);
+  const { guide } = useGuide(api, shown, from, to);
+  const channel = rows.find((c) => c.id === picked) || shown[0];
+  const openMenu = (c, past = false) => setMenu({ channel: c, past });
+  const act = useRef(null);
+  act.current = { tune, menu: openMenu, star: toggleFavorite, pick: (c) => setPicked(c.id) };
   return h(
     "div",
-    { class: "ltv-page" },
-    h(
-      "header",
-      { class: "ltv-head" },
-      back && h(IconButton, { icon: "back", label: "Back", onClick: back }),
-      h("h1", { class: "ltv-title" }, "Live TV")
-    ),
+    { class: "mtv mtv-channels" },
+    h(TopBar, { nav, catalog, playing }),
     h(
       "div",
-      { class: "ltv-tools", role: "toolbar", "aria-label": "Live TV tools" },
-      tools.map(([icon, label, onClick, pressed]) =>
-        h(
-          "button",
-          { type: "button", key: icon, class: "ltv-tool", onClick, "aria-pressed": pressed },
-          h(Icon, { name: pressed ? "close" : icon }),
-          h("span", null, label)
-        )
-      )
-    ),
-    searching &&
-      h(
-        "label",
-        { class: "ltv-search" },
-        h(Icon, { name: "search", size: 18 }),
-        h("input", {
-          type: "search",
-          placeholder: "Search channels",
-          value: query,
-          autoFocus: true,
-          "aria-label": "Search channels",
-          onInput: (e) => {
-            setQuery(e.currentTarget.value);
-            setLimit(60);
-          }
-        })
-      ),
-    h(SourcePill, { ...catalog, disabled: playing }),
-    h(
-      "div",
-      { class: "ltv-body" },
-      h(GroupRail, {
-        groups,
-        selected: q ? null : group?.id,
-        select: (id) => {
-          setSearching(false);
-          setLimit(60);
-          selectGroup(id);
-        }
-      }),
+      { class: "mtv-cols" },
+      h(Groups, { catalog, className: "mtv-card" }),
       h(
         "section",
-        { class: "ltv-pane", "aria-live": "polite" },
-        h("h2", null, q ? `Results for “${q}”` : group?.label || group?.name || ""),
+        {
+          ref: list,
+          class: "mtv-card mtv-list",
+          "aria-label": q ? `Results for ${q}` : group?.label || group?.name || "Channels"
+        },
         (status || error) && h("p", { class: error ? "ltv-error" : "ltv-status" }, error || status),
-        h(
-          "div",
-          { class: "ltv-rows" },
-          shown.map((channel) =>
-            h(ChannelRow, {
-              key: channel.id,
-              channel,
-              programmes: guide[channel.id],
-              now,
-              favorite: favorites.has(channel.id),
-              toggleFavorite,
-              tune,
-              disabled: playing
-            })
-          )
+        shown.map((c) =>
+          h(ChannelRow, {
+            key: c.id,
+            channel: c,
+            programmes: guide[c.id],
+            now,
+            picked: c === channel,
+            favorite: favorites.has(c.id),
+            act
+          })
         ),
-        rows.length > limit &&
-          h(
-            "button",
-            { type: "button", class: "ltv-more", onClick: () => setLimit(limit + 60) },
-            "Show more channels"
-          )
-      )
-    )
+        rows.length > limit && h(More, { key: limit, onMore: () => setLimit(limit + PAGE) })
+      ),
+      h(Info, { channel, programmes: channel && guide[channel.id], now, menu: openMenu })
+    ),
+    menu &&
+      h(ChannelMenu, {
+        api,
+        ...menu,
+        programmes: guide[menu.channel.id],
+        catalog,
+        tune,
+        bindBack: nav.bindBack,
+        close: () => setMenu(null)
+      })
   );
 }

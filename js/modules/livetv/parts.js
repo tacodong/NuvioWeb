@@ -2,7 +2,7 @@
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { cachedLogo, loadLogo } from "./logos.js";
-import { Icon, groupIcon } from "./icons.js";
+import { Icon } from "./icons.js";
 import { chunks, normalizeGuide } from "./epg.js";
 
 export const RECENT = "@recent";
@@ -84,73 +84,6 @@ export function IconButton({ icon, label, onClick, pressed }) {
   );
 }
 
-export function SourcePill({ sources, source, setSource, groups, disabled }) {
-  const current = sources.find((s) => s.id === source);
-  const n = groups.filter((g) => !g.id.startsWith("@")).length;
-  return h(
-    "label",
-    { class: "ltv-pill" },
-    h(Icon, { name: "list", size: 18 }),
-    h("b", null, current?.label || current?.name || "Playlist"),
-    h("small", null, `${n} ${n === 1 ? "group" : "groups"}`),
-    h(Icon, { name: "down", size: 16 }),
-    h(
-      "select",
-      {
-        "aria-label": "Playlist",
-        disabled: disabled || sources.length < 2,
-        onChange: (e) => setSource(e.currentTarget.value)
-      },
-      sources.map((s) =>
-        h("option", { key: s.id, value: s.id, selected: s.id === source }, s.label || s.name)
-      )
-    )
-  );
-}
-
-export function GroupRail({ groups, selected, select, compact }) {
-  const ref = useRef(null);
-  // Keep the selected group in view inside the rail's own scroll area (not the page).
-  useEffect(() => {
-    const rail = ref.current;
-    const item = rail && rail.querySelector('[aria-current="true"]');
-    if (!item) return;
-    const horizontal = rail.scrollWidth > rail.clientWidth + 1;
-    const [start, size, view, pos] = horizontal
-      ? [item.offsetLeft, item.offsetWidth, rail.clientWidth, "scrollLeft"]
-      : [item.offsetTop, item.offsetHeight, rail.clientHeight, "scrollTop"];
-    if (start < rail[pos] || start + size > rail[pos] + view)
-      rail[pos] = Math.max(0, start - (view - size) / 2);
-  }, [selected, groups.length]);
-  return h(
-    "nav",
-    {
-      ref,
-      class: `ltv-rail${compact ? " ltv-rail-compact" : ""}`,
-      "aria-label": "Channel groups"
-    },
-    groups.map((g) =>
-      h(
-        "button",
-        {
-          type: "button",
-          key: g.id,
-          class: "ltv-group",
-          "aria-current": g.id === selected,
-          onClick: () => select(g.id)
-        },
-        h("span", { class: "ltv-gicon" }, h(Icon, { name: groupIcon(g), size: compact ? 15 : 17 })),
-        h(
-          "span",
-          { class: "ltv-gtext" },
-          h("b", null, g.label || g.name),
-          h("small", null, count(g))
-        )
-      )
-    )
-  );
-}
-
 /** Channels of a real group, a search, or one of the local virtual groups. */
 export function useChannels(api, groupId, query, virtual, remember, emptyText = "") {
   const [state, setState] = useState({ rows: [], status: "", error: "" });
@@ -191,22 +124,40 @@ export function useChannels(api, groupId, query, virtual, remember, emptyText = 
   return state;
 }
 
-/** Guide rows for the given channels in one window; channels without a guide are skipped. */
+/**
+ * Guide rows for the given channels in one window. Rows already loaded for the window are kept as
+ * the list grows; when the window moves, the old rows stay until the new ones arrive.
+ * `loaded` holds the channels answered for the current window.
+ */
 export function useGuide(api, channels, from, to) {
-  const [guide, setGuide] = useState({});
+  const store = useRef(null);
+  if (!store.current) store.current = { win: "", asked: new Set(), loaded: new Set(), rows: {} };
+  const [, redraw] = useState(0);
+  const alive = useRef(true);
+  useEffect(() => () => (alive.current = false), []);
   const ids = channels.filter((c) => c.hasGuide !== false).map((c) => c.id);
-  const key = `${from}:${to}:${ids.join(",")}`;
+  const win = `${from}:${to}`;
   useEffect(() => {
-    if (!ids.length) return;
-    let active = true;
-    Promise.all(chunks(ids).map((part) => api.guide(part, from, to)))
-      .then((parts) => active && setGuide(normalizeGuide(Object.assign({}, ...parts))))
-      .catch(() => active && setGuide({}));
-    return () => {
-      active = false;
-    };
-  }, [key]);
-  return guide;
+    const s = store.current;
+    if (s.win !== win) Object.assign(s, { win, asked: new Set(), loaded: new Set() });
+    const missing = ids.filter((id) => !s.asked.has(id));
+    if (!missing.length) return;
+    missing.forEach((id) => s.asked.add(id));
+    for (const part of chunks(missing)) {
+      const done = (raw) => {
+        if (!alive.current || s.win !== win) return;
+        const rows = normalizeGuide(raw);
+        s.rows = { ...s.rows, ...Object.fromEntries(part.map((id) => [id, rows[id] || []])) };
+        s.loaded = new Set([...s.loaded, ...part]);
+        redraw((n) => n + 1);
+      };
+      api.guide(part, from, to).then(done, () => done({}));
+    }
+  }, [`${win}:${ids.join(",")}`]);
+  return {
+    guide: store.current.rows,
+    loaded: store.current.win === win ? store.current.loaded : new Set()
+  };
 }
 
 /** Re-renders every 30 s so progress bars and the now-line move. */
