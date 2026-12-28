@@ -1,5 +1,5 @@
 // Live TV / Sports features modelled on Nuvio+IPTV by homelessbrian (GPL-3.0) — see docs/livetv-module.md
-import { AccessRequest } from "./access.js";
+import { Playlists } from "./playlists.js";
 import { SportsHub } from "./hub.js";
 import { h, render } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -99,6 +99,8 @@ function App({
   const [error, setError] = useState("");
   const [playing, setPlaying] = useState(false);
   const [retry, setRetry] = useState(0);
+  // Hosts without the playlists API answer 404; they keep the plain "no sources" message.
+  const [editable, setEditable] = useState(false);
   const [childBack, setChildBack] = useState(null);
 
   useEffect(() => {
@@ -107,13 +109,18 @@ function App({
       try {
         // Sources can trigger a lineup sync. Wait before requesting groups.
         const rows = await api.sources();
+        const canEdit = await api.playlists().then(
+          () => true,
+          () => false
+        );
         const categories = rows.length ? await api.groups() : [];
         if (!active) return;
+        setEditable(canEdit);
         setSources(rows);
         setAllGroups(categories);
         const keep = categories.find((g) => g.id === saved.group);
         setSource(keep?.sourceId || rows[0]?.id || "");
-        setStatus(rows.length ? "" : "No sources available.");
+        setStatus(rows.length || canEdit ? "" : "No sources available.");
         setError("");
       } catch (e) {
         if (active) {
@@ -203,32 +210,58 @@ function App({
     toggleFavorite
   };
   const ready = sources.length > 0;
+  const reload = () => {
+    setError("");
+    setSources([]);
+    setStatus("Loading sources…");
+    setRetry(retry + 1);
+  };
+  const empty = editable && !ready && !status && !error;
   const shared = { api, catalog, tune, playing };
   return h(
     "main",
     { class: hostNavigation ? "ltv has-nav" : "ltv", onKeyDown: moveFocus },
     h("style", null, styles),
-    route === "sports" && ready
-      ? h(SportsHub, {
+    empty || (route === "playlists" && editable)
+      ? h(Playlists, {
           api,
-          tune,
-          playing,
-          profile,
-          bindBack: (fn) => setChildBack(() => fn),
-          root: sportsOnly && hostNavigation,
-          close: sportsOnly ? back : () => setRoute("home"),
-          ...controls
+          signal,
+          first: empty,
+          back: empty
+            ? hostNavigation
+              ? null
+              : back
+            : () => {
+                setRoute("home");
+                reload();
+              },
+          onSources: () => {
+            if (!sportsOnly) setRoute("home");
+            reload();
+          }
         })
-      : route === "guide" && ready
-        ? h(TvGuide, { ...shared, close: () => setRoute("home") })
-        : error && !ready
-          ? h("h1", { class: "ltv-title" }, "Live TV")
-          : h(Home, {
-              ...shared,
-              back: hostNavigation ? null : back,
-              openGuide: () => setRoute("guide"),
-              openSports: openSports || (() => setRoute("sports"))
-            }),
+      : route === "sports" && ready
+        ? h(SportsHub, {
+            api,
+            tune,
+            playing,
+            profile,
+            bindBack: (fn) => setChildBack(() => fn),
+            root: sportsOnly && hostNavigation,
+            close: sportsOnly ? back : () => setRoute("home"),
+            ...controls
+          })
+        : route === "guide" && ready
+          ? h(TvGuide, { ...shared, close: () => setRoute("home") })
+          : error && !ready
+            ? h("h1", { class: "ltv-title" }, "Live TV")
+            : h(Home, {
+                ...shared,
+                back: hostNavigation ? null : back,
+                openGuide: () => setRoute("guide"),
+                openPlaylists: editable && (() => setRoute("playlists")),
+                openSports: openSports || (() => setRoute("sports"))
+              }),
     (playing || status) &&
       h("p", { role: "status", class: "ltv-toast" }, playing ? "Opening channel…" : status),
     error &&
@@ -236,18 +269,12 @@ function App({
         "div",
         { role: "alert", class: ready ? "ltv-alert" : "ltv-alert ltv-alert-page" },
         h("p", null, error),
-        !ready && h(AccessRequest),
         h(
           "button",
           {
             type: "button",
             class: "ltv-chip",
-            onClick: () => {
-              setError("");
-              setSources([]);
-              setStatus("Loading sources…");
-              setRetry(retry + 1);
-            }
+            onClick: reload
           },
           ready ? "Reload" : "Reload sources"
         ),

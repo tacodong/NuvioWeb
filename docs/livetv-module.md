@@ -43,9 +43,15 @@ Open **Live TV → Sports**. **My Sports** shows a featured-game carousel, a lea
 - Open a game even if it has no matched channel. The page has a same-day switcher, team colors, scores, channel copies and on-demand live preview. Full playback still uses the app player. A finished game’s live button opens the current broadcast, not the replay. Start over and Replay use `mode: "catchup"` with the matched programme ID while the archive is available.
 - The pre-game Overview shows the start, event note or title, listed networks, venue, team records, available standings and prior results from the preceding week. Hide scores suppresses results and standings. Missing fields are omitted rather than estimated. The module does not claim parity with native-only statistics, highlights or notifications.
 
-## Request access
+## Playlists
 
-When enabled, the sign-in page links to the server’s public `GET /request-access` form. A viewer without an authorized lineup can also expand the form on the Live TV error screen. The browser posts URL-encoded fields directly to `/request-access`, not through the bearer client. The server renders validation, success, and review pages. Keep both `/request-access` and `/request-access/review` routed to the Node handler before SPA fallback, preserving query strings and POST bodies. The server validates one-time review links and performs approval or denial only on POST. No review token or decision is handled by this module.
+**Playlists** in the Live TV tool row lists the account's playlists and adds or removes its own. An account without any sees the same form as its Live TV screen. The host stores them; the module keeps no provider login.
+
+- `GET /api/livetv/playlists` returns `{ id, sourceId, name, type, host, guide }` rows, never logins. A host without this route (404) keeps the read-only screens.
+- `POST /api/livetv/playlists` takes `{ type: "xtream", name, server, username, password }` or `{ type: "m3u", name, url }`, each with an optional `guideUrl`. `DELETE /api/livetv/playlists/{id}` removes one. Known refusals (`playlist_invalid`, `playlist_limit`, `too_many_changes`, `guest_streams_busy`) have their own message.
+- After a change the screen polls `/sources` for up to two minutes until each playlist has channels or an error.
+
+A host can also require a site-wide access code. It then answers API calls with `401 { "error": "site_access_required" }`, and the module reloads so the host can show its own code page.
 
 ## Upstream integration points
 
@@ -53,7 +59,6 @@ Line numbers refer to this phase's source, not generated output.
 
 | File and lines                                                          | Purpose                                                             |
 | ----------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `js/ui/screens/account/authSignInScreen.js:1–2,156`                     | Conditional link to the public request form                         |
 | `js/ui/components/desktopNavigation.js:5–6,28`                          | Conditional desktop item                                            |
 | `js/ui/components/sidebarNavigation.js:7–8,38`                          | Conditional sidebar item and action                                 |
 | `js/ui/navigation/router.js:4–6,214,481`                                | Register the optional route and recognize its player history return |
@@ -69,7 +74,7 @@ Run `npm ci && npm test && npm run lint && npm run build`. The `pretest` script 
 
 On a configured host, check that a disabled deployment makes no module request. Enable it, open Live TV, switch source and group, play a channel and use Back. Check the network panel for a same-origin playlist and segments, no bearer on media requests, and no private data in shared caches.
 
-Verify the Schedule, My Sports, Networks and unmatched games against a real lineup. Check game-to-schedule focus, previews and replay in both native HLS and HLS.js browsers. Confirm that the public request page is reachable when signed out and that the server, not SPA routing, receives the review link. Use a designated test environment for actual request submission and review.
+Verify the Schedule, My Sports, Networks and unmatched games against a real lineup. Check game-to-schedule focus, previews and replay in both native HLS and HLS.js browsers.
 
 ## Credits
 

@@ -60,7 +60,7 @@ function ChannelRow({ channel, programmes, now, favorite, toggleFavorite, tune, 
   );
 }
 
-export function Home({ api, catalog, back, openGuide, openSports, tune, playing }) {
+export function Home({ api, catalog, back, openGuide, openSports, openPlaylists, tune, playing }) {
   const { groups, group, selectGroup, virtual, remember, favorites, toggleFavorite } = catalog;
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
@@ -81,7 +81,8 @@ export function Home({ api, catalog, back, openGuide, openSports, tune, playing 
   const tools = [
     ["search", searching ? "Close" : "Search", () => setSearching(!searching), searching],
     ["guide", "Guide", openGuide],
-    openSports && ["trophy", "Sports", openSports]
+    openSports && ["trophy", "Sports", openSports],
+    openPlaylists && ["list", "Playlists", openPlaylists]
   ].filter(Boolean);
   return h(
     "div",

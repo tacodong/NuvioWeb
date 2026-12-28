@@ -74,10 +74,22 @@ html[data-nav-placement=bottom] .ltv.has-nav{--ltv-top:calc(env(safe-area-inset-
 .ltv .ltv-alert{position:fixed;right:24px;bottom:24px;z-index:21;max-width:min(440px,90vw);padding:16px;border-radius:16px;background:var(--card-bg);box-shadow:0 8px 30px rgba(0,0,0,.6)}
 .ltv .ltv-alert-page{position:static;max-width:520px;margin:32px 0 0;box-shadow:none;background:var(--bg-elevated)}
 .ltv .ltv-alert-page .ltv-chip{background:rgba(255,255,255,.1)}
-.ltv .ltv-alert details{margin:10px 0}.ltv .ltv-alert summary{cursor:pointer;font-weight:600}
-.ltv .ltv-alert form{display:grid;grid-gap:8px;margin-top:8px}.ltv .ltv-alert label{display:grid;grid-gap:4px;font-size:13px}
-.ltv .ltv-alert input,.ltv .ltv-alert textarea{font:inherit;color:inherit;padding:8px 10px;border-radius:10px;border:1px solid var(--border-color);background:var(--bg-elevated)}
-.ltv .ltv-alert form button{justify-self:start;padding:8px 16px;border-radius:999px;background:var(--secondary-color);color:var(--on-secondary);font-weight:700}
+.ltv .ltv-pls{list-style:none;display:grid;grid-gap:6px;max-width:640px;margin:14px 0 4px;padding:0}
+.ltv .ltv-pl{display:flex;align-items:center;gap:12px;min-height:64px;padding:10px 12px;border-radius:16px;background:var(--bg-elevated)}
+.ltv .ltv-pl .ltv-gtext{flex:1}.ltv .ltv-pl small.ltv-error{margin:0;color:var(--error-color)}
+.ltv .ltv-pl-ask{flex:none;display:flex}.ltv .ltv-pl-ask .ltv-chip{margin:0 0 0 6px;background:var(--card-bg)}
+.ltv .ltv-pl-ask .ltv-danger{color:var(--error-color)}
+.ltv .ltv-form{display:grid;grid-gap:14px;max-width:640px;margin:18px 0 0;padding:20px;border-radius:20px;background:var(--bg-elevated)}
+.ltv .ltv-form h2{font-size:18px;font-weight:700}
+.ltv .ltv-form label{display:grid;grid-gap:6px;font-size:13px;font-weight:600;color:var(--text-secondary)}
+.ltv .ltv-form input{width:100%;min-width:0;height:46px;padding:0 14px;border-radius:12px;border:1px solid var(--border-color);background:var(--bg-color);color:var(--text-color);font-size:16px;font-weight:500}
+.ltv .ltv-form input:focus-visible{outline:2px solid var(--focus-color);outline-offset:1px}
+.ltv .ltv-form .ltv-error{margin:0}
+.ltv .ltv-seg{display:grid;grid-template-columns:1fr 1fr;grid-gap:4px;padding:4px;border-radius:12px;background:var(--bg-color)}
+.ltv .ltv-seg button{min-height:38px;border-radius:9px;text-align:center;font-size:14px;font-weight:600;color:var(--text-secondary)}
+.ltv .ltv-seg button[aria-pressed=true]{background:var(--card-bg);color:var(--text-color)}
+.ltv .ltv-primary,.ltv .ltv-primary:hover{justify-self:start;height:42px;margin:0;padding:0 20px;background:var(--secondary-color);color:var(--on-secondary);font-size:14px}
+.ltv .ltv-pls+.ltv-primary{margin-top:10px}
 
 .ltv .ltv-hero{display:flex;gap:18px;min-height:130px;margin:12px 0;padding:12px;border-radius:16px;background:var(--bg-elevated)}
 .ltv .ltv-hero-text{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:3px}

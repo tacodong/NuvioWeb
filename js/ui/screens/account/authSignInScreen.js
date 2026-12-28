@@ -1,5 +1,4 @@
 // Optional Live TV: use the public server form, not an authenticated fetch.
-import { liveTvEnabled } from "../../../modules/livetv/entry.js";
 import { Router } from "../../navigation/router.js";
 import { ScreenUtils } from "../../navigation/screen.js";
 import { AuthManager } from "../../../core/auth/authManager.js";
@@ -176,7 +175,6 @@ export const AuthSignInScreen = {
           <button class="desktop-auth-guest" type="button" data-action="continueGuest" ${
             submitting ? "disabled" : ""
           }>${escapeHtml(t("account_signin_guest_action", "Continue without account"))}</button>
-          ${liveTvEnabled ? '<a href="/request-access" style="color:inherit">Request Live TV access</a>' : ""}
         </section>
         ${renderInstallBanner()}
       </main>

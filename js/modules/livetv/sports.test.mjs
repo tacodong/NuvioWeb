@@ -1,6 +1,5 @@
 // Live TV / Sports features modelled on Nuvio+IPTV by homelessbrian (GPL-3.0) — see docs/livetv-module.md
 import test from "node:test";
-import { AccessRequest } from "./access.js";
 import assert from "node:assert/strict";
 import { createClient } from "./api.js";
 import {
@@ -179,24 +178,6 @@ test("profile-scoped context, match, follow and replay requests use the same-ori
   assert.throws(() => client.follow("../bad", true));
 });
 
-test("access requests use native form submission and never accept review capabilities", () => {
-  const nodes = [];
-  function visit(node) {
-    if (Array.isArray(node)) return node.forEach(visit);
-    if (!node?.props) return;
-    nodes.push(node);
-    visit(node.props.children);
-  }
-  visit(AccessRequest());
-  const form = nodes.find((n) => n.type === "form").props;
-  assert.equal(form.action, "/request-access");
-  assert.equal(form.method, "post");
-  assert.equal(form.encType, "application/x-www-form-urlencoded");
-  assert.deepEqual(
-    nodes.filter((n) => n.props.name).map((n) => n.props.name),
-    ["name", "contactEmail", "nuvioEmail", "note", "website"]
-  );
-});
 test("fresh scores keep channel matches and never add games", async () => {
   const game = { ...(await parseEvent(event, league)), matches: [{ id: "m" }] };
   const merged = mergeScores(

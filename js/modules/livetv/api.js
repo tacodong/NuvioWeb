@@ -6,10 +6,17 @@ export function playbackUrl(path, origin) {
   return new URL(path, origin).href;
 }
 
+const MESSAGES = {
+  playlist_invalid: "That playlist wasn’t accepted. Check the address and try again.",
+  playlist_limit: "You’ve reached the playlist limit. Remove one to add another.",
+  too_many_changes: "Too many changes. Wait a while, then try again.",
+  guest_streams_busy: "Too many people are watching right now. Try again later."
+};
+
 export function createClient(
   getToken,
   signal,
-  { request = fetch, origin = location.origin, profile } = {}
+  { request = fetch, origin = location.origin, profile, reload = () => location.reload() } = {}
 ) {
   async function api(path, body, method = body ? "POST" : "GET", read = "json") {
     const token = await getToken();
@@ -29,6 +36,13 @@ export function createClient(
       signal
     });
     if (!response.ok) {
+      const code = await response.json().then(
+        (data) => data?.error,
+        () => ""
+      );
+      // The host asks for its access code on the page itself, so load that page.
+      if (code === "site_access_required") reload();
+      if (Object.hasOwn(MESSAGES, code || "")) throw new Error(MESSAGES[code]);
       if (response.status === 403) throw new Error("Live TV is not enabled for this account.");
       if (response.status === 401) throw new Error("Sign in to watch Live TV.");
       if (response.status === 409)
@@ -42,6 +56,9 @@ export function createClient(
   }
   return {
     sources: () => api("sources"),
+    playlists: () => api("playlists"),
+    addPlaylist: (playlist) => api("playlists", playlist),
+    removePlaylist: (id) => api(`playlists/${encodeURIComponent(id)}`, undefined, "DELETE"),
     groups: () => api("groups"),
     channels: (groupId, q) => api(`channels?${new URLSearchParams(q ? { q } : { groupId })}`),
     guide(channelIds, from, to) {

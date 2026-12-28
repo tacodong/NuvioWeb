@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createClient, playbackUrl } from "./api.js";
+import { playlistStatus } from "./playlists.js";
 import { buildRuntimeEnvScript } from "../../../scripts/envProperties.mjs";
 
 const origin = "https://example.org";
@@ -89,10 +90,50 @@ test("the shell lazy-loads the separate module without precaching it", async () 
   assert.ok(shell.includes('import("/livetv.bundle.js")'));
   assert.ok(!shell.includes("/api/livetv/"));
   const lazy = await read("livetv.bundle.js");
-  for (const marker of ["/api/livetv/", "sports/context", "Where to watch", "nuvioEmail"]) {
+  for (const marker of ["/api/livetv/", "sports/context", "Where to watch", "guideUrl"]) {
     assert.ok(lazy.includes(marker));
     assert.ok(!shell.includes(marker));
   }
   assert.ok(!(await read("sw.js")).includes("livetv.bundle.js"));
   assert.match(await read("nuvio.env.js"), /"NUVIO_LIVETV_ENABLED": "true"/);
+});
+
+test("playlist changes use the bearer API and explain known refusals", async () => {
+  const calls = [];
+  let reloads = 0;
+  let reply = () => new Response(null, { status: 204 });
+  const client = createClient(() => "t", null, {
+    origin,
+    reload: () => reloads++,
+    request: async (url, opts) => (calls.push([opts.method, url, opts.body]), reply())
+  });
+  await client.removePlaylist("web-a/b");
+  reply = () => Response.json({ id: "web-1" }, { status: 201 });
+  assert.equal((await client.addPlaylist({ type: "m3u", name: "A", url: "u" })).id, "web-1");
+  assert.deepEqual(calls, [
+    ["DELETE", "/api/livetv/playlists/web-a%2Fb", undefined],
+    ["POST", "/api/livetv/playlists", '{"type":"m3u","name":"A","url":"u"}']
+  ]);
+  for (const [status, error, text] of [
+    [400, "playlist_invalid", /Check the address/],
+    [409, "playlist_limit", /limit/],
+    [409, "generation_changed", /lineup changed/],
+    [429, "guest_streams_busy", /Too many people/],
+    [500, "constructor", /unavailable/]
+  ]) {
+    reply = () => Response.json({ error }, { status });
+    await assert.rejects(client.playlists(), text);
+  }
+  assert.equal(reloads, 0);
+  reply = () => Response.json({ error: "site_access_required" }, { status: 401 });
+  await assert.rejects(client.sources());
+  assert.equal(reloads, 1);
+});
+
+test("a playlist row says whether it loaded, failed or is still loading", () => {
+  assert.equal(playlistStatus({ channelCount: 1200 }), "1,200 channels");
+  assert.equal(playlistStatus({ channelCount: 1, error: "guide_refresh_failed" }), "1 channel");
+  assert.match(playlistStatus({ channelCount: 0, error: "catalog_refresh_failed" }), /Couldn/);
+  assert.equal(playlistStatus(undefined, true), "Loading channels…");
+  assert.equal(playlistStatus({ channelCount: 0 }, false), "No channels found");
 });
