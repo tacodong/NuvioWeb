@@ -10,9 +10,13 @@ function activeProfileId() {
 function normalizeState(value = {}) {
   return {
     accessToken: String(value.accessToken || value.access_token || "") || null,
+    // AUTH V2 only: V1 tokens last for years and have nothing to renew.
+    refreshToken: String(value.refreshToken || value.refresh_token || "") || null,
+    tokenExpiresAt: Number(value.tokenExpiresAt || 0) || null,
     username: String(value.username || "") || null,
     accountId: value.accountId == null ? null : Number(value.accountId),
     userCode: String(value.userCode || value.user_code || "") || null,
+    deviceCode: String(value.deviceCode || value.device_code || "") || null,
     verificationUrl:
       String(value.verificationUrl || value.verification_uri || value.verification_url || "") ||
       null,
@@ -63,6 +67,7 @@ export const SimklAuthStore = {
     return writeProfileState(profileId, {
       ...current,
       userCode: data.user_code || data.userCode || null,
+      deviceCode: data.device_code || data.deviceCode || null,
       verificationUrl:
         data.verification_uri ||
         data.verification_url ||
@@ -73,12 +78,19 @@ export const SimklAuthStore = {
     });
   },
 
-  saveToken(accessToken, profileId = activeProfileId()) {
+  saveToken(
+    accessToken,
+    profileId = activeProfileId(),
+    { refreshToken = null, tokenExpiresAt = null } = {}
+  ) {
     const current = readProfileState(profileId);
     return writeProfileState(profileId, {
       ...current,
       accessToken,
+      refreshToken,
+      tokenExpiresAt,
       userCode: null,
+      deviceCode: null,
       verificationUrl: null,
       expiresAt: null,
       pollInterval: 5
@@ -90,11 +102,16 @@ export const SimklAuthStore = {
     return writeProfileState(profileId, { ...current, username, accountId });
   },
 
+  savePollInterval(pollInterval, profileId = activeProfileId()) {
+    return writeProfileState(profileId, { ...readProfileState(profileId), pollInterval });
+  },
+
   clearPinSession(profileId = activeProfileId()) {
     const current = readProfileState(profileId);
     return writeProfileState(profileId, {
       ...current,
       userCode: null,
+      deviceCode: null,
       verificationUrl: null,
       expiresAt: null,
       pollInterval: 5

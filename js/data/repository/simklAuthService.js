@@ -8,6 +8,11 @@ const DEFAULT_API_URL = "https://api.simkl.com";
 const MAX_ATTEMPTS = 5;
 const GET_INTERVAL_MS = 100;
 const WRITE_INTERVAL_MS = 1000;
+const OAUTH_SCOPE = "media:read media:write";
+const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
+// V2 access tokens last seven days.
+const RENEW_BEFORE_MS = 24 * 60 * 60 * 1000;
+const MAX_RENEWALS = 2;
 let requestQueue = Promise.resolve();
 let nextGetAt = 0;
 let nextWriteAt = 0;
@@ -60,6 +65,73 @@ function errorMessage(payload, status) {
   return `Simkl request failed (${status})`;
 }
 
+async function postOAuthForm(path, fields) {
+  const response = await rateLimitedFetch(
+    `${apiBaseUrl()}${path}`,
+    {
+      method: "POST",
+      headers: { Accept: "application/json" },
+      body: new URLSearchParams({ client_id: SIMKL_CLIENT_ID, ...fields })
+    },
+    "POST"
+  );
+  return { response, payload: await readPayload(response) };
+}
+
+function saveTokenResponse(payload, profileId, previousRefreshToken = null) {
+  const lifetime = Number(payload.expires_in || 0);
+  SimklAuthStore.saveToken(String(payload.access_token), profileId, {
+    refreshToken: payload.refresh_token || previousRefreshToken,
+    tokenExpiresAt: lifetime > 0 ? Date.now() + lifetime * 1000 : null
+  });
+}
+
+function needsRenewal(state) {
+  return Boolean(
+    state.refreshToken &&
+    state.tokenExpiresAt &&
+    state.tokenExpiresAt <= Date.now() + RENEW_BEFORE_MS
+  );
+}
+
+/**
+ * Returns a token to use in place of `rejectedToken`, or null when there is none for now.
+ *
+ * Renewing kills the previous access token at once, and a synced account's devices share
+ * one grant. So another device's renewal is adopted before asking for a new one.
+ */
+async function renewToken(profileId, refreshToken, rejectedToken) {
+  const usable = () => {
+    const state = SimklAuthStore.get(profileId);
+    return state.refreshToken === refreshToken &&
+      state.accessToken !== rejectedToken &&
+      !needsRenewal(state)
+      ? state.accessToken
+      : null;
+  };
+  if (usable()) return usable();
+  await SimklCredentialSyncService.pullFromRemote(profileId);
+  if (usable()) return usable();
+  if (SimklAuthStore.get(profileId).refreshToken !== refreshToken) return null;
+
+  const { response, payload } = await postOAuthForm("/oauth2/token", {
+    grant_type: "refresh_token",
+    refresh_token: refreshToken
+  });
+  // Signed out or connected to another account while the request was in flight.
+  if (SimklAuthStore.get(profileId).refreshToken !== refreshToken) return null;
+  if (response.ok && payload?.access_token) {
+    saveTokenResponse(payload, profileId, refreshToken);
+    await SimklCredentialSyncService.pushCurrentToRemote(profileId);
+    return SimklAuthStore.get(profileId).accessToken;
+  }
+  if (payload?.error === "invalid_grant") {
+    SimklAuthStore.clearAuth(profileId);
+    throw new Error("Simkl authorization was revoked");
+  }
+  return null;
+}
+
 async function executeSimklRequest(
   path,
   {
@@ -68,6 +140,7 @@ async function executeSimklRequest(
     authenticated = true,
     retry = true,
     authorizationToken = null,
+    refreshToken = null,
     authProfileId = null
   } = {}
 ) {
@@ -76,13 +149,22 @@ async function executeSimklRequest(
   url.searchParams.set("client_id", SIMKL_CLIENT_ID);
   url.searchParams.set("app-name", SIMKL_APP_NAME || "nuvio");
   url.searchParams.set("app-version", appVersion());
-  const token = authenticated ? authorizationToken : null;
+  let token = authenticated ? authorizationToken : null;
   if (authenticated && !token) throw new Error("Simkl authentication required");
+  const current = token && refreshToken ? SimklAuthStore.get(authProfileId) : null;
+  if (current && current.refreshToken === refreshToken) {
+    token = current.accessToken;
+    if (needsRenewal(current)) {
+      // The current token may still work, so a failed attempt is not an error yet.
+      token = (await renewToken(authProfileId, refreshToken, token).catch(() => null)) || token;
+    }
+  }
   const headers = { Accept: "application/json" };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body != null) headers["Content-Type"] = "application/json";
 
   const attempts = retry ? MAX_ATTEMPTS : 1;
+  let renewals = 0;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     let response;
     try {
@@ -110,6 +192,16 @@ async function executeSimklRequest(
       return { response, payload };
     }
     if (response.status === 401) {
+      if (token && refreshToken) {
+        const renewed =
+          renewals < MAX_RENEWALS ? await renewToken(authProfileId, refreshToken, token) : null;
+        if (!renewed) throw new Error("Simkl sign-in could not be renewed. Try again later.");
+        renewals += 1;
+        token = renewed;
+        headers.Authorization = `Bearer ${token}`;
+        attempt -= 1;
+        continue;
+      }
       SimklAuthStore.clearAuth(authProfileId);
       throw new Error("Simkl authorization was revoked");
     }
@@ -135,10 +227,15 @@ async function executeSimklRequest(
 
 export function simklRequest(path, options = {}) {
   const authProfileId = String(options.profileId || activeProfileId());
-  const authorizationToken =
-    options.authenticated === false ? null : SimklAuthStore.get(authProfileId).accessToken;
+  const { accessToken, refreshToken } =
+    options.authenticated === false ? {} : SimklAuthStore.get(authProfileId);
   const task = requestQueue.then(() =>
-    executeSimklRequest(path, { ...options, authProfileId, authorizationToken })
+    executeSimklRequest(path, {
+      ...options,
+      authProfileId,
+      authorizationToken: accessToken,
+      refreshToken
+    })
   );
   requestQueue = task.catch(() => false);
   return task;
@@ -150,6 +247,38 @@ async function fetchUserSettings(profileId = activeProfileId()) {
   const accountId = payload?.account?.id == null ? null : Number(payload.account.id);
   SimklAuthStore.saveIdentity({ username, accountId }, profileId);
   return username;
+}
+
+async function finishSignIn(profileId) {
+  const username = await fetchUserSettings(profileId).catch(() => null);
+  await SimklCredentialSyncService.pushCurrentToRemote(profileId);
+  return { type: "approved", username };
+}
+
+async function pollDevice({ deviceCode, pollInterval }, profileId) {
+  const { response, payload } = await postOAuthForm("/oauth2/token", {
+    grant_type: DEVICE_GRANT,
+    device_code: deviceCode
+  });
+  // Cancelled or restarted while the request was in flight.
+  if (SimklAuthStore.get(profileId).deviceCode !== deviceCode) return { type: "invalidated" };
+  if (response.ok && payload?.access_token) {
+    saveTokenResponse(payload, profileId);
+    return finishSignIn(profileId);
+  }
+  if (payload?.error === "slow_down") {
+    SimklAuthStore.savePollInterval(pollInterval + 5, profileId);
+    return { type: "pending" };
+  }
+  if (
+    payload?.error === "authorization_pending" ||
+    response.status === 429 ||
+    response.status >= 500
+  ) {
+    return { type: "pending" };
+  }
+  SimklAuthStore.clearPinSession(profileId);
+  return { type: payload?.error === "expired_token" ? "expired" : "invalidated" };
 }
 
 export const SimklAuthService = {
@@ -170,6 +299,14 @@ export const SimklAuthService = {
     const profileId = activeProfileId();
     const current = SimklAuthStore.get(profileId);
     if (current.userCode && current.expiresAt && Date.now() < current.expiresAt) return current;
+    // Simkl gives new apps AUTH V2 client IDs; IDs from before that only know the PIN endpoint.
+    const device = await postOAuthForm("/oauth2/device", { scope: OAUTH_SCOPE });
+    if (device.response.ok && device.payload?.device_code && device.payload?.user_code) {
+      return SimklAuthStore.savePinSession(device.payload, profileId);
+    }
+    if (device.payload?.error !== "invalid_client") {
+      throw new Error(errorMessage(device.payload, device.response.status));
+    }
     const { payload } = await simklRequest("/oauth/pin", {
       authenticated: false
     });
@@ -181,7 +318,8 @@ export const SimklAuthService = {
     ) {
       throw new Error("Simkl returned an invalid PIN response");
     }
-    return SimklAuthStore.savePinSession(payload, profileId);
+    // This endpoint fills device_code with a placeholder; keeping it would select the V2 poll.
+    return SimklAuthStore.savePinSession({ ...payload, device_code: null }, profileId);
   },
 
   async pollPin() {
@@ -192,6 +330,7 @@ export const SimklAuthService = {
       SimklAuthStore.clearPinSession(profileId);
       return { type: "expired" };
     }
+    if (state.deviceCode) return pollDevice(state, profileId);
     const { payload } = await simklRequest(`/oauth/pin/${encodeURIComponent(state.userCode)}`, {
       authenticated: false,
       retry: false
@@ -203,9 +342,7 @@ export const SimklAuthService = {
       return { type: "invalidated" };
     }
     SimklAuthStore.saveToken(accessToken, profileId);
-    const username = await fetchUserSettings(profileId).catch(() => null);
-    await SimklCredentialSyncService.pushCurrentToRemote(profileId);
-    return { type: "approved", username };
+    return finishSignIn(profileId);
   },
 
   cancelPinAuth() {
@@ -216,7 +353,11 @@ export const SimklAuthService = {
 
   async disconnect() {
     const profileId = activeProfileId();
+    const { refreshToken } = SimklAuthStore.get(profileId);
     await SimklCredentialSyncService.deleteRemote(profileId);
     SimklAuthStore.clearAuth(profileId);
+    if (refreshToken) {
+      await postOAuthForm("/oauth2/revoke", { token: refreshToken }).catch(() => null);
+    }
   }
 };
