@@ -182,6 +182,12 @@ import {
   splitNextUpCandidates
 } from "./nextUpProgressiveResolution.js";
 import { shouldRefreshContinueWatchingForChange } from "./continueWatchingRefreshPolicy.js";
+import {
+  mergeHomeRows,
+  readHomeRowsSnapshot,
+  remainingSnapshotRows,
+  writeHomeRowsSnapshot
+} from "./homeRowsSnapshot.js";
 import { onContinueWatchingStale } from "./continueWatchingStaleSignal.js";
 import {
   selectWatchedItemsForContinueWatching,
@@ -9375,6 +9381,7 @@ export const HomeScreen = {
     this.heroItem = null;
     this.desktopHeroSelectionSignature = "";
     this.desktopFallbackHeroInitialized = false;
+    this.restoredHomeRows = this.restoreHomeRowsSnapshot(activeProfileId);
     this.sidebarProfile = await getLocalSidebarProfileState().catch(() => null);
     this.render();
     if (Platform.isBrowser()) {
@@ -9423,6 +9430,45 @@ export const HomeScreen = {
       background: false,
       layoutMode: String(this.layoutMode || "")
     });
+  },
+
+  // Open on the rows of the last visit. They are only a first paint: loadData()
+  // asks for every catalog as before and replaces each row as it answers.
+  restoreHomeRowsSnapshot(profileId) {
+    if (!Platform.isBrowser() || isBrowserOfflineNow()) return false;
+    const rows = readHomeRowsSnapshot(profileId).map((row) => ({
+      ...row,
+      result: this.filterUnreleasedResult(row.result)
+    }));
+    if (!rows.length) return false;
+    this.collections = CollectionsStore.getForProfile(profileId);
+    this.rows = this.sortAndFilterRows(rows, this.collections);
+    if (!this.rows.some((row) => row.fromSnapshot)) {
+      this.rows = [];
+      return false;
+    }
+    this.refreshHeroCandidates();
+    this.heroItem = this.pickInitialHero();
+    this.isInitialHomeLoading = false;
+    // The card is focused on this first paint. Doing it again once the network
+    // answers would pull the viewer back from wherever they have moved to.
+    this.forceInitialContinueWatchingFocus =
+      this.continueWatchingHydratedFromSnapshot && !this.suppressInitialContinueWatchingFocus;
+    return true;
+  },
+
+  persistHomeRowsSnapshot(token, profileId) {
+    if (
+      Platform.isBrowser() &&
+      isHomeLoadGenerationCurrent({
+        token,
+        currentToken: this.homeLoadToken,
+        profileId,
+        currentProfileId: ProfileManager.getActiveProfileId()
+      })
+    ) {
+      writeHomeRowsSnapshot(profileId, this.rows);
+    }
   },
 
   // Wait until Home's first load and the profile-activation overlay have
@@ -10010,6 +10056,12 @@ export const HomeScreen = {
     const initialDescriptors = uniqueCatalogDescriptors.slice(0, initialCatalogLoad);
     const deferredDescriptors = uniqueCatalogDescriptors.slice(initialCatalogLoad);
 
+    const homeCatalogBaseUrls = new Map(
+      uniqueCatalogDescriptors.map((catalog) => [
+        buildCatalogOrderKey(catalog.addonId, catalog.type, catalog.catalogId),
+        catalog.addonBaseUrl
+      ])
+    );
     const progressiveInitialRows = new Map();
     const initialRows = await this.fetchCatalogRows(initialDescriptors, {
       allowLoading: true,
@@ -10022,7 +10074,10 @@ export const HomeScreen = {
         }
         progressiveInitialRows.set(row.homeCatalogKey, row);
         this.rows = this.sortAndFilterRows(
-          Array.from(progressiveInitialRows.values()),
+          mergeHomeRows(
+            remainingSnapshotRows(this.rows, homeCatalogBaseUrls),
+            Array.from(progressiveInitialRows.values())
+          ),
           this.collections
         );
         this.refreshHeroCandidates();
@@ -10050,12 +10105,13 @@ export const HomeScreen = {
             [...(this.rows || []), ...initialRows].map((row) => [row.homeCatalogKey, row])
           ).values()
         )
-      : initialRows;
+      : mergeHomeRows(remainingSnapshotRows(this.rows, homeCatalogBaseUrls), initialRows);
     this.rows = this.sortAndFilterRows(nextInitialRows, this.collections);
     if (preserveContinueWatching) {
       this.continueWatchingLoading = false;
     } else if (
       !background &&
+      !this.restoredHomeRows &&
       this.layoutMode === "modern" &&
       this.continueWatchingHydratedFromSnapshot &&
       this.continueWatchingDisplay?.length
@@ -10084,15 +10140,27 @@ export const HomeScreen = {
       if (matchedHeroIndex >= 0) {
         this.heroIndex = matchedHeroIndex;
       }
-    } else {
+    } else if (!this.restoredHomeRows || !this.heroItem) {
       this.heroIndex = 0;
       this.heroItem = this.pickInitialHero();
     }
+    this.restoredHomeRows = false;
     this.loadedProfileId = String(ProfileManager.getActiveProfileId() || "");
     this.loadedWatchProgressSourceKey = watchProgressRepository.getContinueWatchingSourceKey();
     this.isInitialHomeLoading = false;
     this.hasLoadedOnce = true;
     await this.waitForHeroArtworkDecision();
+    // The profile may have changed during that wait, and Home with it.
+    if (
+      !isHomeLoadGenerationCurrent({
+        token,
+        currentToken: this.homeLoadToken,
+        profileId: loadProfileId,
+        currentProfileId: ProfileManager.getActiveProfileId()
+      })
+    ) {
+      return;
+    }
     this.render();
     logHomePerf("loadData", {
       phase: "first-render",
@@ -10129,14 +10197,8 @@ export const HomeScreen = {
               ) {
                 return;
               }
-              const combinedByKey = new Map(
-                (this.rows || []).map((row) => [row.homeCatalogKey, row])
-              );
-              batchRows.forEach((row) => {
-                combinedByKey.set(row.homeCatalogKey, row);
-              });
               this.rows = this.sortAndFilterRows(
-                Array.from(combinedByKey.values()),
+                mergeHomeRows(this.rows, batchRows),
                 this.collections
               );
               this.refreshHeroCandidates();
@@ -10151,16 +10213,13 @@ export const HomeScreen = {
           if (token !== this.homeLoadToken || Router.getCurrent() !== "home") {
             return;
           }
-          const combinedByKey = new Map();
-          [...this.rows, ...extraRows].forEach((row) => {
-            combinedByKey.set(row.homeCatalogKey, row);
-          });
-          this.rows = this.sortAndFilterRows(Array.from(combinedByKey.values()), this.collections);
+          this.rows = this.sortAndFilterRows(mergeHomeRows(this.rows, extraRows), this.collections);
           this.refreshHeroCandidates();
           if (!this.heroItem) {
             this.heroItem = this.pickInitialHero();
           }
           this.requestBackgroundRender();
+          this.persistHomeRowsSnapshot(token, loadProfileId);
           this.retryPendingCatalogRows();
         })
         .catch((error) => {
@@ -10462,6 +10521,9 @@ export const HomeScreen = {
       });
     }
 
+    if (!deferredDescriptors.length) {
+      this.persistHomeRowsSnapshot(token, loadProfileId);
+    }
     this.retryPendingCatalogRows();
   },
 
@@ -10661,11 +10723,14 @@ export const HomeScreen = {
     if (this.catalogRetryInFlight) {
       return;
     }
-    const pendingRows = (this.rows || []).filter((row) => row?.result?.status === "loading");
+    const pendingRows = (this.rows || []).filter(
+      (row) => row?.result?.status === "loading" || row?.refreshPending
+    );
     if (!pendingRows.length) {
       return;
     }
     const token = this.homeLoadToken;
+    const profileId = String(ProfileManager.getActiveProfileId() || "");
     this.catalogRetryInFlight = true;
     const retryBatchSize = Math.max(
       1,
@@ -10699,6 +10764,8 @@ export const HomeScreen = {
             }
             return {
               ...row,
+              fromSnapshot: false,
+              refreshPending: false,
               result
             };
           })
@@ -10737,6 +10804,7 @@ export const HomeScreen = {
       if (hasBufferedUpdates && token === this.homeLoadToken && Router.getCurrent() === "home") {
         this.requestBackgroundRender();
       }
+      this.persistHomeRowsSnapshot(token, profileId);
     })().finally(() => {
       if (token === this.homeLoadToken) {
         this.catalogRetryInFlight = false;

@@ -2637,6 +2637,10 @@ export const ProfileSelectionScreen = {
       // the route mounts — otherwise the overlay disappears early and Home's
       // own loading skeleton takes over for the remainder of the fetch,
       // which reads as two different loading states stacked back to back.
+      // Home that opened on its saved rows has already painted real content.
+      if (HomeScreen.restoredHomeRows) {
+        hideProfileActivationTransitionOverlay(transitionOverlay);
+      }
       const criticalHydration = await criticalHydrationPromise;
       if (HomeScreen.initialLoadPromise) {
         await HomeScreen.initialLoadPromise;

@@ -11,7 +11,7 @@ test("app shell precaches the local IMDb badge and Profile logo but not addon or
   assert.match(source, /assets\/brand\/splash\.json/);
   assert.match(source, /assets\/libs\/lottie_light\.min\.js/);
   assert.match(source, /if \(url\.origin !== self\.location\.origin\) return;/);
-  assert.match(source, /if \(!APP_SHELL\.some\(\(entry\) => url\.pathname\.endsWith/);
+  assert.match(source, /if \(!SHELL_PATHS\.has\(url\.pathname\)\) return;/);
   assert.doesNotMatch(source, /manifest\.json.*cache\.put|catalog.*cache\.put/i);
 });
 
@@ -234,4 +234,114 @@ test("every precached app shell entry bypasses the HTTP cache", async () => {
     cached.some((request) => request.url === "./app.bundle.js"),
     "the application bundle is the entry this exists to keep current"
   );
+});
+
+// The languages, and the difference between a shell file and everything else.
+async function startWorker({ fetchStub }) {
+  const locales = ["values", "values-de", "values-fr", "values-it", "values-ja", "values-ru"].map(
+    (name) => `./res/${name}/strings.xml`
+  );
+  const source = (await readFile(new URL("./sw.js", import.meta.url), "utf8"))
+    .replace("__NUVIO_LOCALE_ASSETS__", JSON.stringify(locales))
+    .replaceAll("__NUVIO_APP_VERSION__", "new");
+  const listeners = new Map();
+  const added = [];
+  const puts = [];
+  const stores = { "nuvio-app-shell-new": [] };
+  const cachesStub = {
+    keys: async () => Object.keys(stores),
+    match: async () => null,
+    open: async (name) => ({
+      addAll: async (requests) => added.push(...requests.map((request) => request.url)),
+      add: async (request) => added.push(request.url),
+      match: async (entry) => (stores[name].includes(entry) ? {} : undefined),
+      put: async (request, response) => puts.push([request.url, await response.text()])
+    })
+  };
+  class RequestStub {
+    constructor(url) {
+      this.url = String(url);
+    }
+  }
+  new Function("self", "caches", "Request", "fetch", source)(
+    {
+      addEventListener: (type, handler) => listeners.set(type, handler),
+      skipWaiting: () => {},
+      clients: { claim: () => {} },
+      location: { origin: "https://example.test" },
+      registration: { scope: "https://example.test/" }
+    },
+    cachesStub,
+    RequestStub,
+    fetchStub
+  );
+  return { listeners, added, puts, locales };
+}
+
+const localeEntries = (added) => added.filter((entry) => entry.includes("/res/"));
+const failingFetch = async () => {
+  throw new Error("no network in test");
+};
+
+test("the shell keeps the base language, and another only when the page names it", async () => {
+  const { listeners, added } = await startWorker({ fetchStub: failingFetch });
+  const run = async (type, event = {}) => {
+    let pending;
+    listeners.get(type)({ ...event, waitUntil: (promise) => (pending = promise) });
+    await pending;
+  };
+  await run("install");
+  assert.deepEqual(localeEntries(added), ["./res/values/strings.xml"]);
+  await run("message", { data: { type: "cache-locale", locale: "de" } });
+  assert.deepEqual(localeEntries(added).slice(1), ["./res/values-de/strings.xml"]);
+  await run("message", { data: { type: "cache-locale", locale: "../../secret" } });
+  await run("message", { data: null });
+  assert.equal(localeEntries(added).length, 2);
+});
+
+test("the page names its language now and again to an updated worker", async () => {
+  const { keepLocaleOffline } = await import("./js/i18n/offlineLocale.js");
+  const sent = [];
+  const listeners = [];
+  const worker = {
+    ready: Promise.resolve({ active: { postMessage: (message) => sent.push(message.locale) } }),
+    addEventListener: (_, handler) => listeners.push(handler)
+  };
+  keepLocaleOffline("en", worker);
+  keepLocaleOffline("de", worker);
+  keepLocaleOffline("fr", worker);
+  assert.equal(listeners.length, 1);
+  await worker.ready;
+  await Promise.resolve();
+  listeners[0]();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual([...new Set(sent)], ["fr"]);
+  assert.equal(sent.length, 3);
+});
+
+test("a language is kept once used, and an API answer never is", async () => {
+  const { listeners, puts } = await startWorker({
+    fetchStub: async () => new Response("body", { status: 200 })
+  });
+  const request = async (path) => {
+    let answer;
+    const waits = [];
+    listeners.get("fetch")({
+      request: {
+        method: "GET",
+        url: `https://example.test${path}`,
+        mode: "cors",
+        headers: new Headers()
+      },
+      respondWith: (promise) => (answer = promise),
+      waitUntil: (promise) => waits.push(promise)
+    });
+    const text = answer ? await (await answer).text() : null;
+    await Promise.all(waits);
+    return text;
+  };
+  assert.equal(await request("/res/values-de/strings.xml"), "body");
+  assert.deepEqual(puts, [["https://example.test/res/values-de/strings.xml", "body"]]);
+  assert.equal(await request("/api/livetv/guide?from=1"), null);
+  assert.equal(puts.length, 1);
 });

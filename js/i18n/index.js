@@ -1,5 +1,6 @@
 import { ThemeStore } from "../data/local/themeStore.js";
 import { loadLocaleMessagesWithFallback } from "./localeLoader.js";
+import { keepLocaleOffline } from "./offlineLocale.js";
 
 const DEFAULT_LOCALE = "en";
 const SUPPORTED_LOCALES = [
@@ -569,6 +570,7 @@ export const I18n = {
     initPromise = (async () => {
       activeMessages = await loadLocaleMessages(locale);
       initialized = true;
+      keepLocaleOffline(locale);
       return currentLocale;
     })();
 

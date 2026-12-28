@@ -47,8 +47,14 @@ const APP_SHELL = [
   "./assets/icons/ic_player_back.svg",
   "./assets/icons/ic_player_more.svg",
   "./assets/libs/qrcode-generator.js",
-  ...LOCALE_ASSETS
+  "./res/values/strings.xml"
 ];
+
+// The other languages are kept once they are used, not all of them up front:
+// together they are larger than the rest of the shell.
+const SHELL_PATHS = new Set(
+  [...APP_SHELL, ...LOCALE_ASSETS].map((entry) => new URL(entry, self.registration.scope).pathname)
+);
 
 const GOOGLE_FONT_ORIGINS = new Set(["https://fonts.googleapis.com", "https://fonts.gstatic.com"]);
 const MATERIAL_ICONS_STYLESHEET = "https://fonts.googleapis.com/icon?family=Material+Icons";
@@ -126,6 +132,21 @@ self.addEventListener("activate", (event) => {
     caches.keys().then((keys) => Promise.all(keys
       .filter((key) => key.startsWith("nuvio-app-shell-") && key !== CACHE_NAME)
       .map((key) => caches.delete(key)))).then(() => self.clients.claim())
+  );
+});
+
+// The page names the language it is showing (js/i18n/offlineLocale.js).
+self.addEventListener("message", (event) => {
+  if (event.data?.type !== "cache-locale") return;
+  const entry = `./res/values-${event.data.locale}/strings.xml`;
+  if (!LOCALE_ASSETS.includes(entry)) return;
+  event.waitUntil(
+    caches
+      .open(CACHE_NAME)
+      .then(async (cache) => {
+        if (!(await cache.match(entry))) await cache.add(new Request(entry, { cache: "reload" }));
+      })
+      .catch(() => {})
   );
 });
 
@@ -261,14 +282,16 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(fetch(request).catch(() => caches.match("./index.html")));
     return;
   }
-  if (!APP_SHELL.some((entry) => url.pathname.endsWith(entry.replace(/^\.\//, "")))) return;
+  if (!SHELL_PATHS.has(url.pathname)) return;
   const rangeHeader = request.headers.get("Range");
   event.respondWith(
     caches.match(request, { ignoreSearch: true }).then((cached) => {
       if (cached) return rangeHeader ? cachedRangeResponse(cached, rangeHeader) : cached;
       return fetch(request).then((response) => {
         if (response.ok && !rangeHeader) {
-          void caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone()));
+          // Copied now: by the time the cache is open the page is reading the body.
+          const copy = response.clone();
+          event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)));
         }
         return response;
       });

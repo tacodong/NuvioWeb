@@ -33,6 +33,7 @@ const ACCOUNT_LOCAL_STORAGE_KEYS = new Set([
   "providerCredentialSyncPendingProfiles",
   "homeContinueWatchingDisplaySnapshot",
   "homeContinueWatchingEnrichmentCache",
+  "homeRowsSnapshot",
   "calendarSnapshots",
   "browserProfileAvatarCacheIndex",
   "memberAccessCache",
