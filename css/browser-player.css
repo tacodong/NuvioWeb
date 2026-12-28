@@ -764,7 +764,11 @@
   .desktop-browser #player #playerUiRoot.player-presentation .nv-volume {
     display: none;
   }
-  .desktop-browser #player #playerUiRoot.player-presentation .nv-utilities .nv-fullscreen {
+  .desktop-browser
+    #player
+    #playerUiRoot.player-presentation:not(.nv-mobile)
+    .nv-utilities
+    .nv-fullscreen {
     display: none;
   }
   .desktop-browser #player #playerUiRoot.player-presentation .nv-labeled {

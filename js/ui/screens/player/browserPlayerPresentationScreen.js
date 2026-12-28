@@ -129,7 +129,7 @@ export const BrowserPlayerPresentationScreen = {
       offline: Boolean(this.offlineDownloadId),
       ...state,
       volumeSupported: this.desktopVolumeReadOnly === false,
-      fullscreen: layout.desktop && Boolean(this.getDesktopFullscreenCapability()),
+      fullscreen: Boolean(this.getDesktopFullscreenCapability()),
       fullscreenActive: this.isDesktopPlayerFullscreen(),
       labels: {
         play: t("detail_btn_play", "Play"),

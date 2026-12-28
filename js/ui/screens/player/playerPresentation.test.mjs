@@ -799,3 +799,31 @@ test("AirPlay opens the native picker synchronously and handles picker failures 
   assert.equal(ctx.moreActionsVisible, true);
   assert.equal(calls.at(-1), "error");
 });
+
+test("phones get the full-screen button whenever the browser offers full screen", () => {
+  const { renderProposalControls } = method(
+    "renderProposalControls(controls)",
+    { t: (_key, fallback) => fallback, browserPlayerControls },
+    readFileSync(new URL("./browserPlayerPresentationScreen.js", import.meta.url), "utf8")
+  );
+  for (const available of [true, false]) {
+    const toolbar = {};
+    const root = {
+      querySelector() {
+        return {};
+      },
+      querySelectorAll: () => []
+    };
+    const ctx = new Proxy(
+      {
+        uiRefs: { root, controlButtons: toolbar },
+        getDesktopVolumeState: () => ({ volume: 1, muted: false }),
+        getProposalLayout: () => browserPlayerLayout({ touch: true, width: 390, height: 844 }),
+        getDesktopFullscreenCapability: () => (available ? "video" : null)
+      },
+      { get: (target, key) => (key in target ? target[key] : () => false) }
+    );
+    renderProposalControls.call(ctx, []);
+    assert.equal(toolbar.innerHTML.includes('data-player-desktop-action="fullscreen"'), available);
+  }
+});
