@@ -11,7 +11,7 @@ import { createServer } from "node:http";
 //
 // Deliberately narrow, like the other bridges:
 //  - one path, one method;
-//  - only the three parameters the app sends are forwarded, so this cannot become
+//  - only the parameters the app sends are forwarded, so this cannot become
 //    an open proxy;
 //  - no Access-Control-Allow-Origin header, because the whole point is that the
 //    app asks its own origin. A caller that needs CORS is a caller pointing at the
@@ -37,9 +37,13 @@ function bridgeFailure(response, status = 502, error = "upstream_request_failed"
   json(response, status, { ok: false, error });
 }
 
-function upstreamUrl(base, { imdbId, season, episode }) {
+function upstreamUrl(base, { imdbId, movie, season, episode }) {
   const url = new URL("segments", base);
   url.searchParams.set("imdb_id", imdbId);
+  if (movie) {
+    url.searchParams.set("is_movie", "true");
+    return url.toString();
+  }
   url.searchParams.set("season", String(season));
   url.searchParams.set("episode", String(episode));
   return url.toString();
@@ -70,14 +74,13 @@ export function createIntrodbBridgeHandler({
     }
 
     const imdbId = String(requestUrl.searchParams.get("imdb_id") || "").trim();
+    const movie = requestUrl.searchParams.get("is_movie") === "true";
     const season = Number(requestUrl.searchParams.get("season"));
     const episode = Number(requestUrl.searchParams.get("episode"));
     if (
       !IMDB_ID.test(imdbId) ||
-      !Number.isInteger(season) ||
-      season <= 0 ||
-      !Number.isInteger(episode) ||
-      episode <= 0
+      (!movie &&
+        (!Number.isInteger(season) || season <= 0 || !Number.isInteger(episode) || episode <= 0))
     ) {
       bridgeFailure(response, 400, "invalid_request");
       return;
@@ -87,11 +90,14 @@ export function createIntrodbBridgeHandler({
     const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
     let upstreamResponse;
     try {
-      upstreamResponse = await fetchImpl(upstreamUrl(upstreamBase, { imdbId, season, episode }), {
-        method: "GET",
-        headers: { Accept: "application/json" },
-        signal: controller?.signal
-      });
+      upstreamResponse = await fetchImpl(
+        upstreamUrl(upstreamBase, { imdbId, movie, season, episode }),
+        {
+          method: "GET",
+          headers: { Accept: "application/json" },
+          signal: controller?.signal
+        }
+      );
     } catch (_) {
       bridgeFailure(response, 502, "upstream_unreachable");
       return;

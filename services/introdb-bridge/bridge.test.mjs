@@ -144,3 +144,19 @@ test("an upstream refusal or an unreachable host becomes a 502, never a crash", 
   assert.equal(second.status, 502);
   assert.match(second.body, /upstream_unreachable/);
 });
+
+test("a film is asked for without a season or episode", async () => {
+  const seen = [];
+  const handler = createIntrodbBridgeHandler({
+    fetchImpl: async (url) => {
+      seen.push(String(url));
+      return { ok: true, status: 200, text: async () => upstreamBody };
+    }
+  });
+  const result = await call(
+    handler,
+    fakeRequest("/api/introdb/segments?imdb_id=tt0111161&is_movie=true&other=1")
+  );
+  assert.equal(result.status, 200);
+  assert.deepEqual(seen, ["https://api.introdb.app/segments?imdb_id=tt0111161&is_movie=true"]);
+});

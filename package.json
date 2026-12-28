@@ -19,6 +19,7 @@
   },
   "scripts": {
     "build": "node ./scripts/build.mjs",
+    "build:companion": "esbuild services/companion/server.mjs --bundle --platform=node --target=node22 --outfile=dist-companion/companion.cjs",
     "build:stream-test": "node ./scripts/build.mjs --stream-test",
     "serve:stream-test": "node ./tools/stream-test/serve.mjs",
     "prepare": "husky || true",
