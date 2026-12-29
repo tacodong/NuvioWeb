@@ -31,6 +31,14 @@ const paths = {
   tune: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5",
   more: "M7.5 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM20.5 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0z",
   play: "M7 4.5v15l12-7.5z",
+  pause: "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z",
+  up: "M6 15l6-6 6 6",
+  sound: "M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11",
+  soundOff: "M4 9.5h3.5L12 6v12l-4.5-3.5H4zM16 9.5l5 5M21 9.5l-5 5",
+  captions: "M3 5h18v14H3zM10 10.5a2 2 0 1 0 0 3M17 10.5a2 2 0 1 0 0 3",
+  full: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+  unfull: "M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5",
+  moon: "M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z",
   preview: "M3 5h18v14H3zM12 12h6v4h-6z",
   replay: "M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4M10 9l5 3-5 3z",
   close: "M6 6l12 12M18 6L6 18",
@@ -58,7 +66,7 @@ const paths = {
   trophy:
     "M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94.63 1.5 1.98 2.63 3.61 2.96V19H7v2h10v-2h-4v-3.1c1.63-.33 2.98-1.46 3.61-2.96C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2zM5 8V7h2v3.82C5.84 10.4 5 9.3 5 8zm14 0c0 1.3-.84 2.4-2 2.82V7h2v1z"
 };
-const solid = new Set(["trophy", "play", "more"]);
+const solid = new Set(["trophy", "play", "pause", "more"]);
 
 export function Icon({ name, size = 24, fill = false }) {
   return h(

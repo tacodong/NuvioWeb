@@ -243,7 +243,16 @@ function DayRail({ date, today, set }) {
   );
 }
 
-export function SportsHub({ api, bindBack, profile, getAccount, close, root, ...controls }) {
+export function SportsHub({
+  api,
+  bindBack,
+  profile,
+  getAccount,
+  close,
+  root,
+  watching,
+  ...controls
+}) {
   const today = sportsDay();
   const now = useNow();
   // Pages open on top of each other; Back takes the last one off.
@@ -394,7 +403,7 @@ export function SportsHub({ api, bindBack, profile, getAccount, close, root, ...
     const { signal } = controller;
     let busy = false;
     const timer = setInterval(async () => {
-      if (document.hidden || busy) return;
+      if (document.hidden || watching?.current || busy) return;
       busy = true;
       const pairs = live.split(",").map((pair) => pair.split(" "));
       const fresh = await scoreboards(pairs, signal, (id, day) => scoreboard(id, day, day, signal));

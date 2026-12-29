@@ -219,7 +219,7 @@ function Ruler({ from, to, px, now }) {
   ];
 }
 
-export function TvGuide({ api, catalog, nav, tune, playing }) {
+export function TvGuide({ api, catalog, nav, tune: open, playing }) {
   const { group, virtual, lineup, sources, source, favorites, searching, query } = catalog;
   const now = useNow();
   const [limit, setLimit] = useState(PAGE);
@@ -245,6 +245,8 @@ export function TvGuide({ api, catalog, nav, tune, playing }) {
   );
   const [win, setWin] = useState(() => windowAround(slotStart(now), guideBounds(now)));
   const shown = rows.slice(0, limit);
+  const tune = (c, programmeId) =>
+    open(c, programmeId, { name: q ? `“${q}”` : group?.label || group?.name, rows });
   const { guide, loaded } = useGuide(api, shown, win.from, win.to);
 
   // A little over three hours across the page. The scale stays the same when the groups are hidden.

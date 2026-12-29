@@ -78,12 +78,12 @@ function Preview({ api, channel, loadHls }) {
 const ROWS = 6;
 
 /** One channel: tap to watch full screen, with a muted preview and catch-up beside it. */
-function ChannelRow({ row, state, best, preview, setPreview, tune, playing }) {
+function ChannelRow({ row, rows, state, best, preview, setPreview, tune, playing }) {
   const live = state === "live";
   const showing = preview?.id === row.id;
   const watch = (id) => {
     setPreview(null);
-    tune(row, id);
+    tune(row, id, { name: "Sports channels", rows });
   };
   const sub = [row.number && `Ch ${row.number}`, best && "Best match"].filter(Boolean).join(" · ");
   return h(
@@ -146,7 +146,7 @@ export function ChannelPicker({ api, loadHls, matches, state, tune, playing }) {
             "Full screen",
             () => {
               setPreview(null);
-              tune(preview);
+              tune(preview, null, { name: "Sports channels", rows });
             },
             { class: "ltv-chip", disabled: playing }
           )
@@ -162,6 +162,7 @@ export function ChannelPicker({ api, loadHls, matches, state, tune, playing }) {
           h(ChannelRow, {
             key: row.id,
             row,
+            rows,
             state,
             best: row === rows[0] && rows.length > 1,
             preview,

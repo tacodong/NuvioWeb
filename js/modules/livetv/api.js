@@ -65,6 +65,9 @@ export function createClient(
     removePlaylist: (id) => api(`playlists/${encodeURIComponent(id)}`, undefined, "DELETE"),
     groups: () => api("groups"),
     channels: (groupId, q) => api(`channels?${new URLSearchParams(q ? { q } : { groupId })}`),
+    /** Hosts that don't know `number` answer the search, which holds the same channel. */
+    channelsNumbered: (number) =>
+      api(`channels?${new URLSearchParams({ q: String(number), number: String(number) })}`),
     guide(channelIds, from, to) {
       if (!channelIds.length || channelIds.length > 200 || to - from > 12 * 3600000 || to <= from)
         throw new Error("Invalid guide window");

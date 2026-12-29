@@ -47,6 +47,9 @@ export function createLiveTvScreen(getRouter, route = "liveTv") {
         this.unmount = mount(root, {
           hostNavigation: browser,
           startRoute: route === "sports" ? "sports" : null,
+          immersive: (on) => {
+            nav.hidden = on;
+          },
           openSports: () => getRouter().navigate("sports"),
           getToken,
           loadHls: () => loadStreamingLibs({ dash: false }),

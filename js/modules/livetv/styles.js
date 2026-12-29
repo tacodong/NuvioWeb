@@ -2,6 +2,7 @@
 // Scoped under .ltv; spacing, radii and type follow the desktop app's tokens on the host theme's colours.
 import { modernStyles } from "./modernStyles.js";
 import { sportsStyles } from "./sportsStyles.js";
+import { liveStyles } from "./liveStyles.js";
 
 export const styles = `
 #liveTv,#sports{padding:0;background-color:var(--bg-color)}
@@ -59,4 +60,5 @@ html[data-nav-placement=bottom] .ltv.has-nav{--ltv-top:calc(env(safe-area-inset-
 .ltv .ltv-pls+.ltv-primary{margin-top:10px}
 @media (max-width:900px){.ltv .ltv-title{font-size:30px}}
 ${sportsStyles}
-${modernStyles}`;
+${modernStyles}
+${liveStyles}`;

@@ -127,7 +127,7 @@ function Info({ channel, programmes, now, menu }) {
   );
 }
 
-export function Home({ api, catalog, nav, tune, playing }) {
+export function Home({ api, catalog, nav, tune: open, playing }) {
   const { group, virtual, lineup, favorites, toggleFavorite, searching, query } = catalog;
   const [limit, setLimit] = useState(PAGE);
   const [picked, setPicked] = useState(null);
@@ -149,6 +149,8 @@ export function Home({ api, catalog, nav, tune, playing }) {
     if (list.current) list.current.scrollTop = 0;
   }, [group?.id, q]);
   const shown = rows.slice(0, limit);
+  const tune = (c, programmeId) =>
+    open(c, programmeId, { name: q ? `“${q}”` : group?.label || group?.name, rows });
   const { from, to } = guideWindow(now, { back: 1, hours: 4 });
   const { guide } = useGuide(api, shown, from, to);
   const channel = rows.find((c) => c.id === picked) || shown[0];

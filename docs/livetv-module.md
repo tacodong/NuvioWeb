@@ -1,6 +1,6 @@
 # Optional Live TV module
 
-Live TV is off by default. This fork adds a catalog screen, not a second player or a TV provider. It needs an independently configured Live TV API and an authorized, signed-in account. The frontend does not grant access.
+Live TV is off by default. This fork adds a catalog screen and a small live player, not a TV provider. It needs an independently configured Live TV API and an authorized, signed-in account. The frontend does not grant access.
 
 ## Enable a deployment
 
@@ -15,7 +15,7 @@ The desktop navigation and sidebar offer **Live TV** before Settings. The `liveT
 1. Before each JSON request, `AuthManager.refreshSessionIfNeeded()` refreshes the existing session if needed. `SessionStore.accessToken` reads the Supabase token from local storage (`access_token`). No second auth client or token store is used. JSON requests use a same-origin bearer and refuse redirects.
 2. Load `GET /api/livetv/sources` first because it can trigger synchronization. Filter `/api/livetv/groups` by the selected `sourceId`, then fetch `/api/livetv/channels?groupId=…` for one group (or `?q=…` for Search). Render another 60 channels at a time on demand.
 3. Selecting a channel posts `{ channelId, mode: "live" }` to `/api/livetv/playback`. The response sets a secure, HttpOnly session cookie scoped to the relay path. Only a root-relative `/api/livetv/play/{22-character-session-id}/index.m3u8` is accepted. Resolve it against the current origin, without query parameters, provider URLs or bearer headers.
-4. `js/modules/livetv/screen.js` calls `Router.navigate("player", { streamUrl, playerTitle, startFromBeginning: true, returnToStreamOnBack: false, handoffReturnRoute: "liveTv" })`. `PlayerScreen` uses `params.streamUrl` directly and constructs a candidate if none was supplied. HLS playlist and segment requests rely on same-origin cookies. External players cannot be assumed to share those cookies. Back returns to the catalog. No React or additional playback engine is bundled. Optional inline previews use native HLS or the app’s existing HLS library.
+4. A live channel opens in the module's own full-screen player (see [Live player](#live-player)), over the page it was picked on. Past shows, and "Open in the other player" after a failure, go to the app's player: `js/modules/livetv/screen.js` calls `Router.navigate("player", { streamUrl, playerTitle, startFromBeginning: true, returnToStreamOnBack: false, handoffReturnRoute: "liveTv" })`, and Back returns to the catalog. HLS playlist and segment requests rely on same-origin cookies, which external players cannot be assumed to share.
 
 ## Same-origin hosting contract
 
@@ -37,6 +37,18 @@ The screens follow Nuvio+IPTV's **Modern** desktop interface (`modern.js`, `tvgu
 - Channel `logo` paths (`/api/livetv/logo/{channelId}`) sit behind the bearer API, so an `<img>` cannot load them directly. `logos.js` fetches visible logos (IntersectionObserver, six at a time) with the same `Authorization` header, keeps them as object URLs for the life of the screen and revokes them on unmount. Channels without a logo, or whose logo fails, show their initials.
 - On the web, `screen.js` renders the host's floating navigation above the module (`renderDesktopNavigation`) and the module leaves room for it; the `#liveTv` screen is the only page scroll container, the group rail scrolls on its own and the TV Guide grid scrolls inside a fixed-height panel.
 - **Recently watched** is local to the browser and profile (`livetv:recent:{profile}`, 20 channels, no stream URLs). The last screen and group are kept in session storage so Back from the player returns to them. Arrow keys move focus spatially inside the module for TV remotes.
+
+## Live player
+
+`live.js` is the screen, `livePlayback.js` the stream, `liveKeys.js` the key and channel rules (tested in `live.test.mjs`) and `liveStyles.js` the styles. It follows Nuvio+IPTV's Android TV play bar, with its desktop app's rules for mouse and keyboard.
+
+- One `<video>` stays for the whole visit, so sound, full screen and mute carry over between channels. Safari plays HLS itself; other browsers use the app's hls.js. The page behind is hidden and inert, and its lineup and score checks wait.
+- **Up** and **Down** (or Page Up and Page Down, and the bar's buttons) move through the list the channel was picked from. Presses within 200 ms open only the last channel, and requests to the host go out one at a time because each new stream ends the account's previous one.
+- Digits tune by number: up to five, 1.3 seconds after the last one or at once with Enter. The current list is searched first, then `GET /api/livetv/channels?q=…&number=…`. A host that ignores `number` answers the plain search, which holds the same channel.
+- **Backspace** returns to the previous channel, **Left** opens the channel list, **Right** shows what is on, **Space** pauses, **M** mutes, **F** is full screen, **G** opens the guide, **Escape** closes. The bar hides after five seconds.
+- **More** has the previous channel, audio tracks, captions, favorites, Watch from the start, the sleep timer and Reload.
+- A failed stream is opened again after one and three seconds, then the player says so. A stream ended by the host (401) is not reopened by itself: two devices on one account would keep taking it from each other.
+- Not ported, because a browser or this host cannot do them: recording, Multiview (one stream per account), audio delay, and backup copies of a channel outside Sports. The channel list has Recents and Favorites, so there is no separate Quick Channels shelf.
 
 ## Sports Hub and game pages
 
