@@ -220,7 +220,7 @@ function Ruler({ from, to, px, now }) {
 }
 
 export function TvGuide({ api, catalog, nav, tune, playing }) {
-  const { group, virtual, remember, sources, source, favorites, searching, query } = catalog;
+  const { group, virtual, lineup, sources, source, favorites, searching, query } = catalog;
   const now = useNow();
   const [limit, setLimit] = useState(PAGE);
   const [picked, setPicked] = useState(null);
@@ -236,7 +236,7 @@ export function TvGuide({ api, catalog, nav, tune, playing }) {
     group?.id,
     q,
     q ? null : virtual,
-    remember,
+    lineup,
     EMPTY[group?.id]
   );
   const bounds = guideBounds(

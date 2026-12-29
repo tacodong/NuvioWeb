@@ -1,5 +1,5 @@
 // Live TV / Sports features modelled on Nuvio+IPTV by homelessbrian (GPL-3.0) — see docs/livetv-module.md
-import { leagues } from "./leagues.js";
+import { hasScoreboard, leagues, sportOf } from "./leagues.js";
 
 const calendar = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York",
@@ -157,13 +157,43 @@ export function matchRow({ id, leagueId, title, start, end, state, teams, broadc
   };
 }
 
+async function publicFeed(url, signal, request) {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  const timeout = setTimeout(cancel, 10000);
+  if (signal?.aborted) cancel();
+  signal?.addEventListener("abort", cancel, { once: true });
+  try {
+    const response = await request(url, {
+      method: "GET",
+      credentials: "omit",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
+      signal: controller.signal
+    });
+    if (!response.ok) throw new Error("Schedule unavailable");
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let size = 0,
+      raw = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 6 * 1024 * 1024) {
+        cancel();
+        throw new Error("Schedule too large");
+      }
+      raw += decoder.decode(value, { stream: true });
+    }
+    return JSON.parse(raw + decoder.decode());
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", cancel);
+  }
+}
 export async function scoreboard(leagueId, from, to, signal, request = fetch) {
-  if (
-    !Object.hasOwn(leagues, leagueId) ||
-    leagueId.startsWith("guide/") ||
-    leagueId === "hockey/ahl"
-  )
-    throw new Error("Unsupported scoreboard");
+  if (!hasScoreboard(leagueId)) throw new Error("Unsupported scoreboard");
   const panel = leagueId === "cricket/panel";
   // The public feed rejects multi-day ranges, so a span is fetched one day at a time
   // (at most 15 days, four requests in flight).
@@ -205,6 +235,54 @@ export async function scoreboard(leagueId, from, to, signal, request = fetch) {
         .map((g) => [g.id, g])
     ).values()
   ];
+}
+
+/**
+ * Which scoreboard days to ask for when several leagues share a page: the days nearest today for every
+ * league first, so a long list of follows gets fewer days each instead of more requests.
+ */
+export function boardPlan(ids, today, { back = 3, ahead = 6, leagues = 20, requests = 80 } = {}) {
+  const days = [0];
+  for (let i = 1; i <= Math.max(back, ahead); i++) {
+    if (i <= ahead) days.push(i);
+    if (i <= back) days.push(-i);
+  }
+  return days
+    .flatMap((offset) => ids.slice(0, leagues).map((id) => [id, shiftDay(today, offset)]))
+    .slice(0, requests);
+}
+
+const boards = new Map();
+/** Forgets kept scoreboards, for Refresh. */
+export const clearBoards = () => boards.clear();
+/** One league's day, kept for a short while so moving between pages does not ask again. */
+async function keptBoard(id, day, _, signal) {
+  const key = `${id} ${day}`;
+  const kept = boards.get(key);
+  const age = day >= shiftDay(sportsDay(), -1) && day <= sportsDay() ? 45000 : 600000;
+  if (kept && Date.now() - kept.at < age) return kept.games;
+  const games = await scoreboard(id, day, day, signal);
+  if (boards.size > 400) boards.clear();
+  boards.set(key, { at: Date.now(), games });
+  return games;
+}
+/** Loads `[league, day]` pairs, at most six requests at a time; a failed one is only counted. */
+export async function scoreboards(plan, signal, load = keptBoard) {
+  const queue = [...plan];
+  const games = new Map();
+  let failed = 0;
+  async function work() {
+    while (queue.length && !signal?.aborted) {
+      const [id, day] = queue.shift();
+      try {
+        for (const g of await load(id, day, day, signal)) games.set(g.id, g);
+      } catch {
+        failed++;
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, work));
+  return { games: [...games.values()], failed };
 }
 
 /**
@@ -252,58 +330,6 @@ export function historyFor(game, results) {
   };
 }
 
-async function publicFeed(url, signal, request) {
-  const controller = new AbortController();
-  const cancel = () => controller.abort();
-  const timeout = setTimeout(cancel, 10000);
-  if (signal?.aborted) cancel();
-  signal?.addEventListener("abort", cancel, { once: true });
-  try {
-    const response = await request(url, {
-      method: "GET",
-      credentials: "omit",
-      redirect: "error",
-      referrerPolicy: "no-referrer",
-      signal: controller.signal
-    });
-    if (!response.ok) throw new Error("Schedule unavailable");
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let size = 0,
-      raw = "";
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > 6 * 1024 * 1024) {
-        cancel();
-        throw new Error("Schedule too large");
-      }
-      raw += decoder.decode(value, { stream: true });
-    }
-    return JSON.parse(raw + decoder.decode());
-  } finally {
-    clearTimeout(timeout);
-    signal?.removeEventListener("abort", cancel);
-  }
-}
-/** Darkens bright team colours so white text stays legible on a band (desktop skin rule). */
-export function bandColor(hex) {
-  const m = /^#?([a-f\d]{6})$/i.exec(hex || "");
-  if (!m) return "#2a3140";
-  const rgb = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
-  const lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
-  const t = lum > 0.5 ? 0.5 : lum > 0.25 ? 0.25 : 0.08;
-  const base = [11, 12, 16];
-  return `#${rgb
-    .map((c, i) =>
-      Math.round(c + (base[i] - c) * t)
-        .toString(16)
-        .padStart(2, "0")
-    )
-    .join("")}`;
-}
-
 /** Local clock time that never breaks between the hour and AM/PM. */
 export function startTime(game) {
   return new Date(game.start)
@@ -311,61 +337,114 @@ export function startTime(game) {
     .replace(/\s/g, "\u00a0");
 }
 
+/** The day where the viewer is; the feed's own days are Eastern. */
+export const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
+
 /** Card footer text: live detail, final date or local start. */
 export function statusText(game, now = Date.now(), hide = false) {
   const time = startTime(game);
-  const day =
-    sportsDay(game.start) === sportsDay(now)
-      ? "Today"
-      : new Date(game.start).toLocaleDateString(undefined, {
-          weekday: "short",
-          day: "numeric",
-          month: "short"
-        });
+  const day = sameDay(game.start, now)
+    ? "Today"
+    : new Date(game.start).toLocaleDateString(undefined, {
+        weekday: "short",
+        day: "numeric",
+        month: "short"
+      });
   if (game.state === "live") return hide ? "Live" : game.detail || "Live";
   if (game.state === "final") return `Final · ${day}`;
   if (game.state === "off") return game.detail || "Postponed";
   return `${day} ${time}`;
 }
 
-const stat = (row, ...names) => {
-  const found = row.stats?.find((s) => names.includes(s.name));
-  return found ? text(String(found.displayValue ?? found.value ?? "")) : "";
-};
+const stat = (row, names) => row.stats?.find((s) => names.includes(s.name));
+const POINTS = [
+  ["GP", "gamesPlayed"],
+  ["W", "wins", "gamesWon"],
+  ["D", "ties", "gamesDrawn"],
+  ["L", "losses", "gamesLost"],
+  ["OTL", "otLosses"],
+  ["GD", "pointDifferential", "pointsDifference"],
+  ["PTS", "points"]
+];
+const PERCENT = [
+  ["W", "wins"],
+  ["L", "losses"],
+  ["T", "ties"],
+  ["PCT", "winPercent"],
+  ["GB", "gamesBehind"],
+  ["DIFF", "pointDifferential"],
+  ["STRK", "streak"]
+];
 
-/** A league's standings as ranked rows, best first. Columns depend on what the feed carries. */
+/**
+ * A league's standings: one group per conference or stage, best first, with the columns the feed carries.
+ * `main` is the column that decides the order.
+ */
 export async function leagueTable(leagueId, signal, request = fetch) {
   if (!Object.hasOwn(leagues, leagueId) || leagueId.startsWith("guide/"))
     throw new Error("Unsupported league");
   const url = new URL(`https://site.api.espn.com/apis/v2/sports/${leagueId}/standings`);
   const data = await publicFeed(url, signal, request);
-  const entries = [data, ...(data.children || [])].flatMap((g) => g.standings?.entries || []);
+  const parts = [data, ...(data.children || [])]
+    .map((g) => ({
+      name: text(g.name),
+      entries: (g.standings?.entries || []).filter((e) => e.team?.id && text(e.team.displayName))
+    }))
+    .filter((g) => g.entries.length);
+  const all = parts.flatMap((g) => g.entries);
   const points =
-    entries.some((e) => e.stats?.some((s) => s.name === "points")) &&
-    !entries.some((e) => e.stats?.some((s) => s.name === "winPercent"));
-  const value = (e, name) => Number(e.stats?.find((s) => s.name === name)?.value) || 0;
-  const sorted = [...entries]
-    .filter((e) => e.team?.id && text(e.team.displayName))
-    .sort((a, b) =>
-      points
-        ? value(b, "points") - value(a, "points") ||
-          value(b, "pointDifferential") - value(a, "pointDifferential")
-        : value(b, "winPercent") - value(a, "winPercent")
-    );
-  const rows = await Promise.all(
-    sorted.map(async (e, i) => ({
-      rank: i + 1,
-      name: text(e.team.shortDisplayName || e.team.displayName),
-      abbr: text(e.team.abbreviation, 12),
-      color: /^[a-f\d]{6}$/i.test(e.team.color) ? `#${e.team.color}` : "#496884",
-      teamKey: await sportsId("sports-team-family", leagueId, String(e.team.id)),
-      cells: points
-        ? [stat(e, "gamesPlayed"), stat(e, "pointDifferential"), stat(e, "points")]
-        : [stat(e, "winPercent"), stat(e, "gamesBehind"), stat(e, "streak")]
+    /^(soccer|rugby|hockey)$/.test(sportOf(leagueId)) || !all.some((e) => stat(e, ["winPercent"]));
+  const shown = (e, names) => text(String(stat(e, names)?.displayValue ?? ""));
+  const columns = (points ? POINTS : PERCENT).filter(([label, ...names]) =>
+    all.some((e) => shown(e, names) && (label !== "T" || shown(e, names) !== "0"))
+  );
+  const main = points ? "PTS" : "PCT";
+  const value = (e, name) => Number(stat(e, [name])?.value) || 0;
+  const order = (a, b) =>
+    (value(a, "rank") || 999) - (value(b, "rank") || 999) ||
+    (points
+      ? value(b, "points") - value(a, "points") ||
+        value(b, "pointDifferential") - value(a, "pointDifferential")
+      : value(b, "winPercent") - value(a, "winPercent")) ||
+    value(a, "playoffSeed") - value(b, "playoffSeed");
+  const groups = await Promise.all(
+    parts.map(async ({ name, entries }) => ({
+      name,
+      rows: await Promise.all(
+        entries.sort(order).map(async (e, i) => {
+          const teamKey = await sportsId("sports-team-family", leagueId, String(e.team.id));
+          keepArtwork(teamKey, e.team);
+          return {
+            rank: i + 1,
+            name: text(e.team.displayName, 120),
+            short: text(e.team.shortDisplayName || e.team.displayName),
+            abbr: text(e.team.abbreviation, 12),
+            color: /^[a-f\d]{6}$/i.test(e.team.color) ? `#${e.team.color}` : "#496884",
+            teamKey,
+            zone: /^#[a-f\d]{6}$/i.test(e.note?.color) ? e.note.color : "",
+            cells: columns.map(([, ...names]) => shown(e, names))
+          };
+        })
+      )
     }))
   );
-  sorted.forEach((e, i) => keepArtwork(rows[i].teamKey, e.team));
-  return { columns: points ? ["GP", "GD", "PTS"] : ["PCT", "GB", "STRK"], rows };
+  return {
+    columns: columns.map(([label]) => label),
+    main,
+    groups,
+    rows: groups.flatMap((g) => g.rows)
+  };
+}
+
+/** A league's teams to follow, by name. */
+export async function leagueTeams(leagueId, signal, request = fetch) {
+  if (!hasScoreboard(leagueId)) return [];
+  // The other host can answer with a cached copy that browsers may not read.
+  const url = `https://site.web.api.espn.com/apis/site/v2/sports/${leagueId}/teams?limit=1000`;
+  const data = await publicFeed(url, signal, request);
+  const list = data.sports?.[0]?.leagues?.[0]?.teams || [];
+  const teams = await Promise.all(list.map(({ team }) => competitor({ team }, leagueId)));
+  return teams.filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** Newer scores for games already on screen; channel matches and unknown games stay as they were. */
@@ -399,4 +478,101 @@ export function channelGroups(rows) {
     groups.get(title).push(row);
   }
   return [...groups].map(([title, channels]) => ({ title, channels }));
+}
+
+/** The channel's own name without its country, group and quality marks: "US (ESPN+ 066) | NHL" is "ESPN+ 066". */
+export function shortChannelName(name = "") {
+  const n = name.split(" | ")[0].trim();
+  return (
+    (/^[A-Z]{2,3}\s*\((.+)\)$/.exec(n)?.[1] || n)
+      .replace(/^(?:[A-Z]{2,3}|VIP)\s*[:|]\s*/, "")
+      .replace(/\s+(?:SD|HD|FHD|UHD|4K|HEVC|H265|50FPS|60FPS)$/i, "")
+      .trim() || name.trim()
+  );
+}
+
+/** "in 2 h 05", for a game that hasn't started. */
+export function countdown(start, now) {
+  const minutes = Math.max(0, Math.round((start - now) / 60000));
+  if (minutes < 60) return `in ${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `in ${hours} h ${String(minutes % 60).padStart(2, "0")}`;
+  const days = Math.floor(hours / 24);
+  return `in ${days} day${days === 1 ? "" : "s"}`;
+}
+
+/** The scores on a card, or null; `loser` is the side that lost a finished game. */
+export function scoresOf(game, hide) {
+  const [a, b] = game.teams || [];
+  if (hide || !b || !a.score || !b.score || !["live", "final"].includes(game.state)) return null;
+  // A cricket score names its overs, which only the game's page has room for.
+  const short = (t) => t.score.replace(/\s*\([^)]*\bov\b[^)]*\)/, "");
+  const lead = game.state === "final" ? Number(a.score) - Number(b.score) : 0;
+  return { left: short(a), right: short(b), loser: lead > 0 ? 1 : lead < 0 ? 0 : -1 };
+}
+export const homeFirst = (game) => sportOf(game.leagueId) === "soccer";
+/** "Away at Home"; a card has room for the `short` names only. */
+export const gameName = (game, name = "name") =>
+  game.teams?.length === 2
+    ? game.teams.map((t) => t[name] || t.name).join(homeFirst(game) ? " vs " : " at ")
+    : game.title;
+
+/** A row in date order that opens on the game that's on or next; results stay to its left. */
+export function timeline(games, results, now) {
+  const over = (g) =>
+    g.state === "final" ||
+    (g.state === "off" && g.start < now) ||
+    (g.state === "upcoming" && g.start < now - 3 * 3600000);
+  const sorted = [...games].sort((a, b) => a.start - b.start);
+  const past = sorted.filter(over).slice(-results);
+  const ahead = sorted.filter((g) => !over(g));
+  return { games: [...past, ...ahead], start: ahead.length ? past.length : past.length - 1 };
+}
+
+/** My Sports: what is on now or today, the coming days, then a row per followed team and league. */
+export function myRows(all, follows, now) {
+  const mine = all.filter((g) =>
+    follows.some((f) =>
+      f.kind === "league"
+        ? f.leagueId === g.leagueId
+        : g.teams?.some((t) => t.teamKey === f.teamKey)
+    )
+  );
+  const next = mine
+    .filter((g) => g.state === "live" || (g.state === "upcoming" && g.start > now - 3 * 3600000))
+    .sort((a, b) => (b.state === "live") - (a.state === "live") || a.start - b.start);
+  const isToday = (g) => g.state === "live" || sameDay(g.start, now);
+  const row = (f) => {
+    const own = all.filter((g) =>
+      f.kind === "league"
+        ? g.leagueId === f.leagueId
+        : g.teams?.some((t) => t.teamKey === f.teamKey)
+    );
+    return { key: f.id, follow: f, ...timeline(own, f.kind === "league" ? 16 : 5, now) };
+  };
+  return [
+    { key: "today", title: "Live and today", games: next.filter(isToday), start: 0 },
+    {
+      key: "next",
+      title: "Upcoming",
+      games: next.filter((g) => !isToday(g)).slice(0, 24),
+      start: 0
+    },
+    ...follows.filter((f) => f.kind === "team").map(row),
+    ...follows.filter((f) => f.kind === "league").map(row)
+  ].filter((r) => r.games.length);
+}
+
+/** All Events for one day, as Nuvio+IPTV groups it. */
+export function dayRows(games, now) {
+  const long = (g) => g.end - g.start > 86400000;
+  const ended = (g) => g.state !== "live" && (g.state !== "upcoming" || g.end < now);
+  const soon = (g) => g.state === "upcoming" && !ended(g);
+  const by = (title, keep) => ({ key: title, title, games: games.filter(keep), start: 0 });
+  return [
+    by("Live matches", (g) => g.state === "live"),
+    by("This week", (g) => soon(g) && long(g)),
+    by("Upcoming events", (g) => soon(g) && !long(g)),
+    by("Finished", ended)
+  ].filter((r) => r.games.length);
 }

@@ -128,7 +128,7 @@ function Info({ channel, programmes, now, menu }) {
 }
 
 export function Home({ api, catalog, nav, tune, playing }) {
-  const { group, virtual, remember, favorites, toggleFavorite, searching, query } = catalog;
+  const { group, virtual, lineup, favorites, toggleFavorite, searching, query } = catalog;
   const [limit, setLimit] = useState(PAGE);
   const [picked, setPicked] = useState(null);
   const [menu, setMenu] = useState(null);
@@ -140,7 +140,7 @@ export function Home({ api, catalog, nav, tune, playing }) {
     group?.id,
     q,
     q ? null : virtual,
-    remember,
+    lineup,
     EMPTY[group?.id]
   );
   useEffect(() => {

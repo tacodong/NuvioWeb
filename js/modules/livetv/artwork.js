@@ -1,26 +1,35 @@
 // Live TV / Sports features modelled on Nuvio+IPTV by homelessbrian (GPL-3.0) — see docs/livetv-module.md
 import { h } from "preact";
-import { useEffect, useState } from "preact/hooks";
-import { leagues } from "./leagues.js";
-import { artwork, leagueTable } from "./sports.js";
+import { useState } from "preact/hooks";
+import { artwork } from "./sports.js";
 
-export const hasTable = (id) =>
-  /^(football\/nfl|basketball\/(nba|wnba)|hockey\/nhl|baseball\/mlb|soccer\/)/.test(id || "");
-const leagueColors = {
-  "football/nfl": "#013369",
-  "basketball/nba": "#c9082a",
-  "basketball/wnba": "#ff6f00",
-  "baseball/mlb": "#041e42",
-  "hockey/nhl": "#111111",
-  "football/college-football": "#1f5f3a",
-  "soccer/eng.1": "#3d185c",
-  "soccer/usa.1": "#00245d"
-};
+// Nuvio+IPTV's own colours for the best-known leagues; the rest get a steady one from their name.
+const leagueColors = Object.fromEntries(
+  (
+    "football/nfl 013369 football/college-football 1e3a5f football/cfl c8102e basketball/nba 1d428a " +
+    "basketball/wnba c8102e basketball/mens-college-basketball 2b4c7e basketball/womens-college-basketball 5b3a8c " +
+    "hockey/nhl 111111 baseball/mlb 002d72 soccer/eng.1 3d195b soccer/eng.2 1c2c5b soccer/eng.fa 7a0019 " +
+    "soccer/eng.league_cup 00563f soccer/uefa.champions 0b1e5b soccer/uefa.europa f26522 " +
+    "soccer/uefa.europa.conf 00a859 soccer/esp.1 ee3524 soccer/ita.1 024494 soccer/ger.1 d20515 " +
+    "soccer/fra.1 091c3e soccer/usa.1 001f5b soccer/usa.nwsl 0a2240 soccer/mex.1 1a7f3c soccer/fifa.world 56042c " +
+    "mma/ufc d20a0a racing/f1 e10600 racing/nascar-premier 007ac2 golf/pga 003865 tennis/atp 003a70 " +
+    "tennis/wta 6a1b9a rugby/180659 0a2463 rugby-league/3 1e2a5e australian-football/afl 01285e cricket/panel 0e5a3a"
+  )
+    .match(/\S+ \S+/g)
+    .map((pair) => pair.split(" "))
+);
 export function leagueColor(id = "", name = "") {
-  if (leagueColors[id]) return leagueColors[id];
-  let n = 0;
-  for (const c of id || name || "") n = (n * 31 + c.charCodeAt(0)) % 360;
-  return `hsl(${n},45%,32%)`;
+  if (leagueColors[id]) return `#${leagueColors[id]}`;
+  let hue = 0;
+  for (const c of id || name || "") hue = (hue * 31 + c.charCodeAt(0)) % 360;
+  const part = (n) => {
+    const k = (n + hue / 30) % 12;
+    const v = 0.32 - 0.144 * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(v * 255)
+      .toString(16)
+      .padStart(2, "0");
+  };
+  return `#${part(0)}${part(8)}${part(4)}`;
 }
 
 const letters = (value) =>
@@ -28,6 +37,10 @@ const letters = (value) =>
     .replace(/[^\p{L}\p{N}]/gu, "")
     .slice(0, 3)
     .toUpperCase();
+
+// Sizes are pixels, or the design's own unit ("50u") that follows the size of the cards.
+const length = (size) =>
+  typeof size === "number" ? `${size}px` : `calc(var(--f) * ${parseFloat(size)})`;
 
 /** A round badge: the feed's artwork, or short letters on the given colour without it. */
 function Badge({ kind, art, label, color, size }) {
@@ -40,9 +53,9 @@ function Badge({ kind, art, label, color, size }) {
       class: `${kind}${image ? " has-art" : ""}`,
       style: {
         background: image ? undefined : color,
-        width: `${size}px`,
-        height: `${size}px`,
-        fontSize: `${Math.max(6, size * 0.32)}px`
+        width: length(size),
+        height: length(size),
+        fontSize: `calc(${length(size)} * .32)`
       }
     },
     image
@@ -67,90 +80,3 @@ export const Crest = ({ team, size = 18 }) =>
     color: team.color || "#496884",
     size
   });
-export const star = h("span", { class: "lsp-fstar", title: "You follow this team" }, "★");
-
-/** With `only`, just those teams' rows (a game page); otherwise the top of the table or all of it. */
-export function Table({ leagueId, follows, expanded, toggle, only }) {
-  const [table, setTable] = useState(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    setTable(null);
-    setFailed(false);
-    leagueTable(leagueId, controller.signal)
-      .then(setTable)
-      .catch(() => !controller.signal.aborted && setFailed(true));
-    return () => controller.abort();
-  }, [leagueId]);
-  const mine = (r) => follows.some((f) => f.teamKey === r.teamKey);
-  const rows = !table
-    ? []
-    : only
-      ? table.rows.filter((r) => only.includes(r.teamKey))
-      : expanded
-        ? table.rows
-        : table.rows.filter((r, i) => i < 3 || mine(r)).slice(0, 5);
-  return h(
-    "section",
-    { class: `lsp-table${expanded ? " is-open" : ""}` },
-    h(
-      "header",
-      { class: "lsp-shead" },
-      h("h3", null, `${leagues[leagueId] || "League"} table`),
-      h("span", { class: "ltv-spacer" }),
-      table &&
-        toggle &&
-        h(
-          "button",
-          { type: "button", class: "lsp-link", onClick: toggle },
-          expanded ? "Top teams ‹" : "Full table ›"
-        )
-    ),
-    failed && h("p", { class: "lsp-dim" }, "Table unavailable."),
-    !table && !failed && h("p", { class: "lsp-dim" }, "Loading table…"),
-    table &&
-      h(
-        "div",
-        { class: "lsp-tscroll" },
-        h(
-          "table",
-          null,
-          h(
-            "thead",
-            null,
-            h(
-              "tr",
-              null,
-              h("th", null, "#"),
-              h("th", null, "Team"),
-              h("th"),
-              table.columns.map((c) => h("th", { key: c }, c))
-            )
-          ),
-          h(
-            "tbody",
-            null,
-            rows.map((r) =>
-              h(
-                "tr",
-                { key: r.teamKey },
-                h("td", { class: "lsp-dim" }, r.rank),
-                h(
-                  "td",
-                  null,
-                  h(
-                    "span",
-                    { class: "lsp-tteam" },
-                    h(Crest, { team: r, size: 16 }),
-                    h("b", null, r.name)
-                  )
-                ),
-                h("td", null, mine(r) && star),
-                r.cells.map((c, i) => h("td", { key: i }, c || "–"))
-              )
-            )
-          )
-        )
-      )
-  );
-}

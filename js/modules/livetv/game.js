@@ -1,21 +1,24 @@
 // Live TV / Sports features modelled on Nuvio+IPTV by homelessbrian (GPL-3.0) — see docs/livetv-module.md
+// A game's own page, opened over the schedule from the right like Nuvio+IPTV's MuiGamePage.kt.
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
-  bandColor,
   canReplay,
   channelGroups,
   copies,
+  gameName,
   historyFor,
+  homeFirst,
   localStart,
   scoreboard,
+  scoresOf,
   shiftDay,
-  sportsDay,
-  sportsId,
-  startTime,
-  statusText
+  sportsDay
 } from "./sports.js";
-import { Crest, hasTable, Mark, Table } from "./artwork.js";
+import { Crest, Mark } from "./artwork.js";
+import { Band, BigScore, Status } from "./cards.js";
+import { FullTable, hasTable, useTable } from "./tables.js";
+import { useReminder } from "./reminders.js";
 import { Icon } from "./icons.js";
 import { IconButton } from "./parts.js";
 
@@ -73,8 +76,6 @@ function Preview({ api, channel, loadHls }) {
   );
 }
 const ROWS = 6;
-const heading = (title, ...rest) =>
-  h("header", { class: "lsp-ghead" }, h("h3", null, title), ...rest);
 
 /** One channel: tap to watch full screen, with a muted preview and catch-up beside it. */
 function ChannelRow({ row, state, best, preview, setPreview, tune, playing }) {
@@ -185,65 +186,55 @@ function outcome(game, teamKey) {
   return { mark: d > 0 ? "W" : d < 0 ? "L" : "D", us, them };
 }
 
-/** Form, meetings and table for the two sides; everything here gives results away. */
-function Background({ game, follows }) {
-  const [results, setResults] = useState([]);
+/** Each side's last results and their meetings, from the week before; asked for when the tab opens. */
+function Form({ game }) {
+  const [results, setResults] = useState(null);
   useEffect(() => {
     const controller = new AbortController();
     const date = sportsDay(game.start);
-    scoreboard(game.leagueId, shiftDay(date, -7), date, controller.signal)
-      .then(setResults)
-      .catch(() => {});
+    const done = (rows) => !controller.signal.aborted && setResults(rows);
+    scoreboard(game.leagueId, shiftDay(date, -7), date, controller.signal).then(done, () =>
+      done([])
+    );
     return () => controller.abort();
   }, []);
+  if (!results) return h("p", { class: "lsp-note", role: "status" }, "Getting recent results…");
   const { meetings, form } = historyFor(game, results);
+  if (!form.some((f) => f.results.length))
+    return h("p", { class: "lsp-note" }, "No results in the last 7 days.");
   return [
-    form.some((f) => f.results.length) &&
-      h(
-        "section",
-        { class: "lsp-panel", key: "form" },
-        heading("Last 7 days"),
-        form.map(
-          ({ team, results }) =>
-            results.length > 0 &&
-            h(
-              "div",
-              { key: team.teamKey, class: "lsp-form" },
-              h("p", null, h(Crest, { team, size: 22 }), h("b", null, team.short || team.name)),
-              results.map((g) => {
-                const { mark, us, them } = outcome(g, team.teamKey);
-                return h(
-                  "p",
-                  { key: g.id },
-                  h("i", { class: `lsp-wl is-${mark}` }, mark),
-                  h("span", null, them?.short || them?.name),
-                  h("b", null, `${us?.score}–${them?.score}`)
-                );
-              })
-            )
+    h("h3", { key: "title", class: "lsp-over" }, "Last 7 days"),
+    h(
+      "div",
+      { key: "form", class: "lsp-forms" },
+      form.map(({ team, results }) =>
+        h(
+          "div",
+          { key: team.teamKey, class: "lsp-form" },
+          h("p", null, h(Crest, { team, size: 24 }), h("b", null, team.short || team.name)),
+          results.map((g) => {
+            const { mark, us, them } = outcome(g, team.teamKey);
+            return h(
+              "p",
+              { key: g.id },
+              h("i", { class: `lsp-wl is-${mark}` }, mark),
+              h("span", null, them?.short || them?.name),
+              h("b", null, `${us?.score}–${them?.score}`)
+            );
+          }),
+          !results.length && h("p", null, h("span", null, "No games"))
         )
-      ),
-    meetings.length > 0 &&
+      )
+    ),
+    meetings.length > 0 && h("h3", { key: "met", class: "lsp-over" }, "Earlier meetings"),
+    meetings.map((g) =>
       h(
-        "section",
-        { class: "lsp-panel", key: "meetings" },
-        heading("Earlier meetings"),
-        meetings.map((g) =>
-          h(
-            "p",
-            { key: g.id, class: "lsp-fact" },
-            h("span", null, new Date(g.start).toLocaleDateString()),
-            h("b", null, g.teams.map((t) => `${t.short || t.name} ${t.score}`).join(" · "))
-          )
-        )
-      ),
-    hasTable(game.leagueId) &&
-      h(Table, {
-        key: "table",
-        leagueId: game.leagueId,
-        follows,
-        only: game.teams.map((t) => t.teamKey)
-      })
+        "p",
+        { key: g.id, class: "lsp-fact" },
+        h("span", null, new Date(g.start).toLocaleDateString()),
+        h("b", null, g.teams.map((t) => `${t.short || t.name} ${t.score}`).join(" · "))
+      )
+    )
   ];
 }
 
@@ -254,7 +245,7 @@ function LineScore({ game }) {
   const columns = Array.from({ length: count }, (_, i) => i);
   return h(
     "div",
-    { class: "lsp-panel lsp-line" },
+    { class: "lsp-line" },
     h(
       "table",
       { "aria-label": "Score by period" },
@@ -286,248 +277,185 @@ function LineScore({ game }) {
   );
 }
 
-export async function reminderKey(getAccount, profile, game) {
-  return `livetv:reminder:${await sportsId("reminder", await getAccount(), profile, game.id)}`;
-}
-function Reminder({ game, profile, getAccount }) {
-  const [key, setKey] = useState("");
-  const [enabled, setEnabled] = useState(false);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    async function read() {
-      const storageKey = await reminderKey(getAccount, profile, game);
-      setKey(storageKey);
-      setEnabled(Boolean(localStorage.getItem(storageKey)));
-    }
-    read().catch(() => setFailed(true));
-  }, []);
-  function toggle() {
-    try {
-      if (enabled) localStorage.removeItem(key);
-      else localStorage.setItem(key, String(game.start));
-      setEnabled(!enabled);
-    } catch {
-      setFailed(true);
-    }
+const ordinal = (n) => {
+  const tail = n % 100 > 10 && n % 100 < 14 ? 0 : n % 10;
+  return n + (["th", "st", "nd", "rd"][tail] || "th");
+};
+/** "3rd and 5th in the table", when both teams are in the same part of it. */
+function Places({ game }) {
+  const { table } = useTable(game.leagueId);
+  for (const { name, rows } of table?.groups || []) {
+    const places = game.teams.map((t) => rows.find((r) => r.teamKey === t.teamKey)?.rank);
+    if (places.every(Boolean))
+      return ` · ${places.map(ordinal).join(" and ")} in ${table.groups.length > 1 ? name : "the table"}`;
   }
-  if (failed) return h("p", { class: "lsp-empty" }, "Reminders unavailable on this device.");
+  return null;
+}
+
+function Action({ icon, label, ...props }) {
   return h(
     "button",
-    {
-      type: "button",
-      class: "lsp-action",
-      disabled: !key,
-      "aria-pressed": enabled,
-      onClick: toggle
-    },
-    h(Icon, { name: "bell", size: 16, fill: enabled }),
-    enabled ? "Reminder set" : "Remind me"
+    { type: "button", class: "lsp-pill", ...props },
+    h(Icon, { name: icon, size: 18, fill: props["aria-pressed"] && icon !== "eyeOff" }),
+    label
   );
 }
-
-/** Every other game of the day in one swipeable line. */
-function GameStrip({ games, game, hide, now, open }) {
-  const current = useRef(null);
-  useEffect(() => {
-    const node = current.current;
-    if (node) node.parentNode.scrollLeft = node.offsetLeft - 16;
-  }, []);
-  return h(
-    "nav",
-    { class: "lsp-games", "aria-label": "Other games" },
-    games.map((g) => {
-      const scores = !hide && ["live", "final"].includes(g.state);
-      const on = g.id === game.id;
-      return h(
-        "button",
-        {
-          type: "button",
-          key: g.id,
-          ref: on ? current : null,
-          class: "lsp-mini",
-          "aria-current": on,
-          "aria-label": g.title,
-          onClick: () => open(g)
-        },
-        g.teams.length === 2
-          ? g.teams.map((t) =>
-              h(
-                "span",
-                { key: t.id },
-                h(Crest, { team: t, size: 16 }),
-                h("b", null, t.abbr || t.short),
-                scores && h("strong", null, t.score)
-              )
-            )
-          : h("b", { class: "lsp-minititle" }, g.title),
-        h(
-          "small",
-          { class: g.state === "live" ? "lsp-livetext" : "" },
-          g.state === "upcoming"
-            ? startTime(g)
-            : g.state === "final"
-              ? "Final"
-              : statusText(g, now, hide)
-        )
-      );
-    })
-  );
-}
-
-function Scoreboard({ game, hide, now, follows, follow }) {
-  const live = game.state === "live";
-  const scores = !hide && ["live", "final"].includes(game.state);
-  const status = h(
-    "span",
-    { class: `lsp-hbadge${live ? " is-live" : ""}` },
-    live ? "LIVE" : game.state === "final" ? "FINAL" : statusText(game, now, hide)
-  );
-  if (game.teams.length !== 2)
-    return h(
-      "section",
-      { class: "lsp-board lsp-board-solo" },
-      status,
-      h(Mark, { id: game.leagueId, name: game.league, size: 56 }),
-      h("h2", null, game.title)
-    );
-  const [a, b] = game.teams;
-  const [left, right] = [bandColor(a.color), bandColor(b.color)];
-  const lead = Number(a.score) - Number(b.score);
-  const side = (t) => {
-    const found = follows.find((f) => f.teamKey === t.teamKey);
-    return h(
-      "div",
-      { class: "lsp-side" },
-      h(Crest, { team: t, size: 72 }),
-      h("b", null, t.short || t.name),
-      !hide && t.record && h("small", null, t.record),
-      h(
-        "button",
-        {
-          type: "button",
-          class: "lsp-followbtn",
-          "aria-pressed": Boolean(found),
-          "aria-label": `${found ? "Unfollow" : "Follow"} ${t.name}`,
-          onClick: () => follow(game, t, found)
-        },
-        h(Icon, { name: "star", size: 14, fill: Boolean(found) }),
-        found ? "Following" : "Follow"
-      )
-    );
-  };
-  return h(
-    "section",
-    {
-      class: "lsp-board",
-      "aria-label": game.title,
-      style: {
-        background: `linear-gradient(100deg,${left} 0%,${left}99 38%,${right}99 62%,${right} 100%)`
-      }
-    },
-    side(a),
-    h(
-      "div",
-      { class: "lsp-mid" },
-      status,
-      scores
-        ? h(
-            "p",
-            { class: "lsp-score" },
-            h("strong", { class: lead < 0 ? "is-behind" : "" }, a.score),
-            h("i", null, "–"),
-            h("strong", { class: lead > 0 ? "is-behind" : "" }, b.score)
-          )
-        : h(
-            "p",
-            { class: "lsp-score" },
-            h("i", null, game.leagueId.startsWith("soccer/") ? "v" : "at")
-          ),
-      scores && h("small", null, live ? statusText(game, now) : game.detail)
-    ),
-    side(b)
-  );
+function Reminder({ game, ...controls }) {
+  const { ready, on, toggle } = useReminder({ game, ...controls });
+  return h(Action, {
+    icon: "bell",
+    label: on ? "Reminder set" : "Remind me",
+    disabled: !ready,
+    "aria-pressed": on,
+    onClick: toggle
+  });
 }
 
 export function Game({
   game,
-  games,
+  look,
   hide,
   toggleScores,
   now,
-  open,
   close,
   follows,
   follow,
+  children,
   ...controls
 }) {
-  const header = useRef(null);
+  const sheet = useRef(null);
+  const [chosen, setChosen] = useState("");
+  const two = game.teams?.length === 2;
+  const shown = !hide && two;
+  const final = game.state === "final";
+  const replays = final && copies(game.matches).some((c) => canReplay(c));
+  const channels = ["channels", replays ? "Replays" : "Channels", replays ? "replay" : "tv"];
+  const tabs = [
+    (!final || replays) && channels,
+    shown &&
+      scoresOf(game, hide) &&
+      game.teams.some((t) => t.periods?.length > 1) && ["overview", "Overview", "now"],
+    shown && ["form", "Form", "form"],
+    shown && hasTable(game.leagueId) && ["table", "Table", "trophy"],
+    ["info", "Info", "info"],
+    final && !replays && channels
+  ].filter(Boolean);
+  const tab = tabs.some(([id]) => id === chosen) ? chosen : tabs[0][0];
   useEffect(() => {
-    header.current?.querySelector("button")?.focus({ preventScroll: true });
-    header.current?.scrollIntoView({ block: "start" });
+    const node = sheet.current;
+    (node.querySelector(".lsp-chanbtn") || node.querySelector("button"))?.focus({
+      preventScroll: true
+    });
+    // The page behind stays where it is.
+    const { overflow } = document.documentElement.style;
+    document.documentElement.style.overflow = "hidden";
+    return () => (document.documentElement.style.overflow = overflow);
   }, []);
   const leagueFollow = follows.find((f) => f.kind === "league" && f.leagueId === game.leagueId);
-  const day = sportsDay(game.start);
-  const others = games.filter((g) => sportsDay(g.start) === day);
   const fact = (label, value) =>
     value && h("p", { class: "lsp-fact" }, h("span", null, label), h("b", null, value));
   return h(
-    "article",
-    { class: "lsp-gamepage" },
+    "div",
+    { class: "lsp-veil", onClick: (e) => e.target === e.currentTarget && close() },
     h(
-      "header",
-      { class: "lsp-gtop", ref: header },
-      h(IconButton, { icon: "back", label: "Back to Sports", onClick: close }),
-      h(Mark, { id: game.leagueId, name: game.league, size: 26 }),
-      h("b", null, game.league),
-      h("span", { class: "ltv-spacer" }),
-      h(IconButton, {
-        icon: hide ? "eyeOff" : "eye",
-        label: hide ? "Show scores" : "Hide scores",
-        pressed: hide,
-        onClick: toggleScores
-      })
-    ),
-    others.length > 1 && h(GameStrip, { games: others, game, hide, now, open }),
-    h(
-      "div",
-      { class: "lsp-gcols" },
+      "article",
+      {
+        ref: sheet,
+        class: "lsp-sheet",
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-labelledby": "lsp-game"
+      },
+      children,
+      h(
+        "header",
+        { class: "lsp-sheethead" },
+        h(IconButton, { icon: "back", label: "Back to Sports", onClick: close }),
+        h(
+          "span",
+          { class: "lsp-league" },
+          h(Mark, { id: game.leagueId, name: game.league, size: 22 }),
+          h("span", null, game.league)
+        ),
+        h(IconButton, {
+          icon: hide ? "eyeOff" : "eye",
+          label: hide ? "Show scores" : "Hide scores",
+          pressed: hide,
+          onClick: toggleScores
+        })
+      ),
+      h(
+        Band,
+        { game, look, big: true },
+        h(BigScore, { game, hide }),
+        h(Status, { game, now, hide }),
+        shown &&
+          game.teams.some((t) => t.record) &&
+          h("small", { class: "lsp-soft" }, game.teams.map((t) => t.record || "–").join("  ·  "))
+      ),
+      h("h2", { id: "lsp-game" }, gameName(game)),
+      h(
+        "p",
+        { class: "lsp-soft" },
+        game.venue || localStart(game.start),
+        shown && hasTable(game.leagueId) && h(Places, { game })
+      ),
       h(
         "div",
-        null,
-        h(Scoreboard, { game, hide, now, follows, follow }),
-        h(
-          "div",
-          { class: "lsp-actions" },
-          game.state === "upcoming" && h(Reminder, { game, ...controls }),
+        { class: "lsp-actions" },
+        game.state === "upcoming" && h(Reminder, { game, ...controls }),
+        (game.teams || []).map((t) => {
+          const found = follows.find((f) => f.kind === "team" && f.teamKey === t.teamKey);
+          return h(Action, {
+            key: t.id,
+            icon: "star",
+            label: t.short || t.name,
+            "aria-label": `${found ? "Unfollow" : "Follow"} ${t.name}`,
+            "aria-pressed": Boolean(found),
+            onClick: () => follow(game, t, found)
+          });
+        }),
+        h(Action, {
+          icon: "star",
+          label: game.league,
+          "aria-label": `${leagueFollow ? "Unfollow" : "Follow"} ${game.league}`,
+          "aria-pressed": Boolean(leagueFollow),
+          onClick: () => follow(game, null, leagueFollow)
+        })
+      ),
+      h(
+        "div",
+        { class: "lsp-sheettabs", role: "tablist" },
+        tabs.map(([id, label, icon]) =>
           h(
             "button",
             {
               type: "button",
-              class: "lsp-action",
-              "aria-pressed": Boolean(leagueFollow),
-              onClick: () => follow(game, null, leagueFollow)
+              key: id,
+              role: "tab",
+              "aria-selected": tab === id,
+              onClick: () => setChosen(id)
             },
-            h(Icon, { name: "star", size: 16, fill: Boolean(leagueFollow) }),
-            `${leagueFollow ? "Following" : "Follow"} ${game.league}`
+            h(Icon, { name: icon, size: 18 }),
+            label
           )
-        ),
-        heading(game.state === "final" ? "Watch again" : "Where to watch"),
-        h(ChannelPicker, { matches: game.matches, state: game.state, ...controls })
+        )
       ),
       h(
-        "aside",
-        null,
-        !hide && game.state !== "upcoming" && game.teams.length === 2 && h(LineScore, { game }),
-        h(
-          "section",
-          { class: "lsp-panel" },
-          heading("Game info"),
-          fact("Start", localStart(game.start)),
-          fact("Event", game.note),
-          fact("Venue", game.venue),
-          fact("Listed on", (game.broadcasts || []).join(", "))
-        ),
-        !hide && game.teams.length === 2 && h(Background, { game, follows })
+        "section",
+        { role: "tabpanel", class: "lsp-tabpanel" },
+        tab === "channels" &&
+          h(ChannelPicker, { matches: game.matches, state: game.state, ...controls }),
+        tab === "overview" && h(LineScore, { game }),
+        tab === "form" && h(Form, { game }),
+        tab === "table" && h(FullTable, { leagueId: game.leagueId, follows, game }),
+        tab === "info" && [
+          fact(homeFirst(game) ? "Kick-off" : "Starts", localStart(game.start)),
+          fact("Stadium", game.venue),
+          fact("On TV", (game.broadcasts || []).join(", ")),
+          fact("Round", game.note),
+          fact("Competition", game.league)
+        ]
       )
     )
   );

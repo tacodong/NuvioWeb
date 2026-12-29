@@ -6,7 +6,6 @@ import {
   MINUTE,
   SLOT,
   chunks,
-  favoriteChannels,
   guideWindow,
   minutesLeft,
   normalizeGuide,
@@ -18,7 +17,7 @@ import {
   slots
 } from "./epg.js";
 import { createClient } from "./api.js";
-import { bandColor, leagueTable, statusText } from "./sports.js";
+import { leagueTable, statusText } from "./sports.js";
 
 const base = Date.UTC(2026, 11, 20, 4, 0);
 
@@ -102,21 +101,6 @@ test("recently watched is per profile, de-duplicated, capped and storage-safe", 
   assert.equal(pushRecent(full, 1, { id: "x" }).length, 1);
 });
 
-test("favourite channel details are cached per profile and follow the server's IDs", () => {
-  const data = new Map();
-  const storage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
-  const ids = new Set(["a", "b"]);
-  assert.deepEqual(favoriteChannels(storage, 1, ids), []);
-  favoriteChannels(storage, 1, ids, [
-    { id: "a", name: "A", url: "secret" },
-    { id: "z", name: "Z" }
-  ]);
-  assert.deepEqual(favoriteChannels(storage, 1, ids), [{ id: "a", name: "A" }]);
-  assert.deepEqual(favoriteChannels(storage, 1, new Set(["b"])), []);
-  assert.deepEqual(favoriteChannels(storage, 1, ids), []);
-  assert.deepEqual(favoriteChannels(storage, 2, ids), []);
-});
-
 test("guide and favourites requests are bounded and profile-scoped", async () => {
   const calls = [];
   const client = createClient(() => "t", null, {
@@ -139,6 +123,16 @@ test("guide and favourites requests are bounded and profile-scoped", async () =>
   assert.equal(calls[1].headers["X-Nuvio-Profile"], "7");
   assert.equal(calls[2].method, "DELETE");
   assert.equal(calls[3].url, "/api/livetv/channels?q=news");
+  assert.equal(calls[3].headers["X-Nuvio-Profile"], "7");
+  await client.favorites();
+  await client.revision();
+  assert.deepEqual(
+    calls.splice(4).map((call) => [call.url, call.headers["X-Nuvio-Profile"]]),
+    [
+      ["/api/livetv/channels?favorites=1", "7"],
+      ["/api/livetv/sources?snapshot=1", "7"]
+    ]
+  );
   const logo = await client.logo("/api/livetv/logo/0123456789abcdefghij_-");
   assert.equal(calls[4].url, "/api/livetv/logo/0123456789abcdefghij_-");
   assert.equal(calls[4].headers.Authorization, "Bearer t");
@@ -150,10 +144,7 @@ test("guide and favourites requests are bounded and profile-scoped", async () =>
   assert.throws(() => client.guide(Array(201).fill("a"), 0, 1), /Invalid/);
 });
 
-test("sports cards darken bright team colours and describe the game state", () => {
-  assert.equal(bandColor("#000000"), "#010101");
-  assert.equal(bandColor("ffffff"), "#858688");
-  assert.equal(bandColor("nope"), "#2a3140");
+test("sports cards describe the game state", () => {
   const game = { start: base, state: "final", detail: "Final" };
   assert.match(statusText(game, base + 3 * 86400000), /^Final · /);
   assert.equal(statusText({ ...game, state: "live", detail: "Q3 4:12" }, base), "Q3 4:12");

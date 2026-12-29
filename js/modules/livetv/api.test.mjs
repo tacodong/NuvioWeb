@@ -90,7 +90,7 @@ test("the shell lazy-loads the separate module without precaching it", async () 
   assert.ok(shell.includes('import("/livetv.bundle.js")'));
   assert.ok(!shell.includes("/api/livetv/"));
   const lazy = await read("livetv.bundle.js");
-  for (const marker of ["/api/livetv/", "sports/context", "Where to watch", "guideUrl"]) {
+  for (const marker of ["/api/livetv/", "sports/context", "Pick your teams", "guideUrl"]) {
     assert.ok(lazy.includes(marker));
     assert.ok(!shell.includes(marker));
   }

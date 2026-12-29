@@ -154,7 +154,6 @@ function writeList(storage, key, list) {
   return list;
 }
 const recentKey = (profile) => `livetv:recent:${profile ?? "default"}`;
-const favoriteKey = (profile) => `livetv:favorites:${profile ?? "default"}`;
 
 export const readRecent = (storage, profile) => readList(storage, recentKey(profile));
 
@@ -162,16 +161,4 @@ export const readRecent = (storage, profile) => readList(storage, recentKey(prof
 export function pushRecent(storage, profile, channel, max = 20) {
   const rest = readRecent(storage, profile).filter((r) => r.id !== channel.id);
   return writeList(storage, recentKey(profile), [keep(channel), ...rest].slice(0, max));
-}
-
-/**
- * The server keeps favourite IDs only. Channel details for them are cached per profile so the
- * Favorites group can list channels from groups not opened yet; IDs no longer favourite drop out.
- */
-export function favoriteChannels(storage, profile, ids, seen = []) {
-  const known = new Map(readList(storage, favoriteKey(profile)).map((c) => [c.id, c]));
-  for (const c of seen) if (ids.has(c.id)) known.set(c.id, keep(c));
-  const list = [...ids].map((id) => known.get(id)).filter(Boolean);
-  const changed = list.length !== known.size || seen.some((c) => ids.has(c.id));
-  return changed ? writeList(storage, favoriteKey(profile), list) : list;
 }

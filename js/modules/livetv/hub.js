@@ -1,310 +1,356 @@
 // Live TV / Sports features modelled on Nuvio+IPTV by homelessbrian (GPL-3.0) — see docs/livetv-module.md
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { leagues } from "./leagues.js";
+import { hasScoreboard, leagues, leaguesOf, sportOf, sports, sportsOrder } from "./leagues.js";
 import {
-  bandColor,
-  localStart,
+  boardPlan,
+  clearBoards,
+  copies,
+  dayRows,
+  gameName,
   loadSchedule,
+  localStart,
   mergeScores,
+  myRows,
+  regionName,
   scoreboard,
+  scoreboards,
+  scoresOf,
   shiftDay,
+  shortChannelName,
   sportsDay,
-  sportsId,
-  statusText
+  sportsId
 } from "./sports.js";
-import { Crest, hasTable, leagueColor, Mark, star, Table } from "./artwork.js";
-import { button, ChannelPicker, Game, reminderKey } from "./game.js";
+import { Crest, Mark } from "./artwork.js";
+import {
+  Band,
+  BigScore,
+  channelLine,
+  GameCard,
+  Spotlight,
+  Status,
+  StylePicker,
+  STYLES
+} from "./cards.js";
+import { hasTable, SpotTable, useTable } from "./tables.js";
+import { FollowPage, FollowPill, LeaguesPage, Rail, TablesPage } from "./browse.js";
+import { button, ChannelPicker, Game } from "./game.js";
+import { reminderKey } from "./reminders.js";
 import { Icon } from "./icons.js";
 import { IconButton, useNow } from "./parts.js";
 import { clock } from "./epg.js";
 
-const competitions = Object.entries(leagues)
-  .filter(([id]) => !id.startsWith("guide/") && id !== "hockey/ahl")
-  .sort((a, b) => a[1].localeCompare(b[1]));
-const hasScoreboard = (id) => competitions.some(([c]) => c === id);
-const TABS = ["My Sports", "All Events", "Following", "Networks"];
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const TABS = [
+  ["mine", "star", "My Sports"],
+  ["all", "now", "All Events"],
+  ["networks", "networks", "Networks"]
+];
+// All Events never asks the public feed for more than this many leagues at once.
+const EVERY_SPORT = 16;
+const ONE_SPORT = 12;
+const ROW = 40;
 
-function choose(title, rows, current, set) {
+/** A choice kept per profile on this device; storage that is off only forgets it. */
+function useStored(name, initial) {
+  const [value, setValue] = useState(() => {
+    try {
+      return localStorage.getItem(name);
+    } catch {
+      return initial;
+    }
+  });
+  return [
+    value,
+    (next) => {
+      setValue(next);
+      try {
+        localStorage.setItem(name, next);
+      } catch {
+        // Kept for this visit only.
+      }
+    }
+  ];
+}
+
+/** A round icon button that shows its name while it is chosen or has the keyboard's focus. */
+function Round({ icon, label, ...props }) {
   return h(
-    "label",
-    { class: "lsp-select" },
-    h("span", null, title),
-    h(
-      "select",
-      { onChange: (e) => set(e.target.value) },
-      rows.map(([id, name]) => h("option", { key: id, value: id, selected: id === current }, name))
-    )
-  );
-}
-function followed(g, follows) {
-  return follows.some((f) =>
-    f.kind === "league"
-      ? f.leagueId === g.leagueId
-      : (g.teams || []).some((t) => t.teamKey === f.teamKey)
+    "button",
+    { type: "button", class: "lsp-round", "aria-label": label, title: label, ...props },
+    h(Icon, { name: icon, size: 21, fill: icon === "star" && props["aria-pressed"] }),
+    h("span", null, label)
   );
 }
 
-function Bell({ game, profile, getAccount }) {
-  const [key, setKey] = useState("");
-  const [on, setOn] = useState(false);
-  useEffect(() => {
-    reminderKey(getAccount, profile, game)
-      .then((k) => {
-        setKey(k);
-        setOn(Boolean(localStorage.getItem(k)));
-      })
-      .catch(() => {});
-  }, [game.id]);
+/** "PIT 24 – 17 CLE": the last result of a followed row, which leads back to the earlier games. */
+function LastResult({ game, hide, onClick }) {
+  const scores = scoresOf(game, hide);
+  if (!scores) return null;
+  const [a, b] = game.teams.map((t) => t.abbr || t.short);
   return h(
     "button",
     {
       type: "button",
-      class: "lsp-bell",
-      disabled: !key,
-      "aria-pressed": on,
-      "aria-label": on ? `Remove reminder for ${game.title}` : `Remind me about ${game.title}`,
-      onClick: () => {
-        try {
-          if (on) localStorage.removeItem(key);
-          else localStorage.setItem(key, String(game.start));
-          setOn(!on);
-        } catch {
-          // Reminders need local storage; the bell simply stays off.
-        }
-      }
+      class: "lsp-last",
+      "aria-label": `Earlier games. Last: ${gameName(game)}`,
+      onClick
     },
-    h(Icon, { name: "bell", size: 14, fill: on })
+    h(Icon, { name: "back", size: 13 }),
+    `${a} ${scores.left} – ${scores.right} ${b}`
   );
 }
 
-function GameCard({ game, hide, follows, open, now, ...controls }) {
-  const today = sportsDay(game.start) === sportsDay(now);
-  const live = game.state === "live";
-  const scores = !hide && ["live", "final"].includes(game.state);
-  const network = game.broadcasts?.[0];
-  return h(
-    "div",
-    { class: "lsp-card" },
-    h(
-      "button",
-      { type: "button", class: "lsp-cardbtn", id: `tv-${game.id}`, onClick: () => open(game) },
-      h(
-        "span",
-        { class: "lsp-ctop" },
-        h(Mark, { id: game.leagueId, name: game.league, size: 14 }),
-        h(
-          "span",
-          { class: "lsp-dim" },
-          [game.league, game.venue || game.note].filter(Boolean).join(" · ")
-        ),
-        live
-          ? h("span", { class: "lsp-badge is-live" }, "LIVE")
-          : today && game.state === "upcoming" && h("span", { class: "lsp-badge" }, "TODAY")
-      ),
-      game.teams?.length
-        ? game.teams.map((t, i) => {
-            const other = game.teams[1 - i];
-            const trailing = scores && Number(t.score) < Number(other.score);
-            const c = bandColor(t.color);
-            return h(
-              "span",
-              {
-                key: t.id,
-                class: `lsp-band${trailing ? " is-dim" : ""}`,
-                style: { background: `linear-gradient(90deg,${c}eb 0%,${c}47 70%,${c}0d 100%)` }
-              },
-              h(Crest, { team: t }),
-              h("b", null, t.short || t.name),
-              follows.some((f) => f.teamKey === t.teamKey) && star,
-              scores && h("strong", null, t.score)
-            );
-          })
-        : h(
-            "span",
-            {
-              class: "lsp-band lsp-band-solo",
-              style: {
-                background: `linear-gradient(90deg,${leagueColor(game.leagueId, game.league)},transparent)`
-              }
-            },
-            h("b", null, game.title)
-          ),
-      h(
-        "span",
-        { class: "lsp-cfoot" },
-        h("b", { class: live ? "lsp-livetext" : "" }, statusText(game, now, hide)),
-        network && h("span", { class: "lsp-net" }, network)
-      )
-    ),
-    game.state === "upcoming" && h(Bell, { game, ...controls })
-  );
-}
-
-function Section({ title, mark, subtitle, games, action, ...card }) {
-  if (!games.length) return null;
+function Row({ row, hide, ...card }) {
+  const strip = useRef(null);
+  const [more, setMore] = useState(false);
+  const { games, start, follow, title } = row;
+  const first = Math.max(0, start);
+  const shown = more ? games : games.slice(0, first + ROW);
+  useEffect(() => {
+    const node = strip.current;
+    const card = node.children[first];
+    if (first && card) node.scrollLeft = card.offsetLeft - node.children[0].offsetLeft;
+  }, [first]);
+  const back = () => {
+    const node = strip.current;
+    node.scrollLeft = 0;
+    node.querySelector("button").focus({ preventScroll: true });
+  };
+  const last = follow && [...games].reverse().find((g) => g.state === "final");
   return h(
     "section",
-    { class: "lsp-section" },
+    { class: "lsp-row" },
     h(
       "header",
-      { class: "lsp-shead" },
-      mark,
-      h("h3", null, title),
-      subtitle && h("span", { class: "lsp-dim" }, subtitle),
-      h("span", { class: "ltv-spacer" }),
-      action
+      null,
+      follow &&
+        (follow.kind === "team"
+          ? h(Crest, { team: follow, size: 26 })
+          : h(Mark, { id: follow.leagueId, name: leagues[follow.leagueId], size: 26 })),
+      h(
+        "h3",
+        null,
+        title || (follow.kind === "team" ? follow.name : leagues[follow.leagueId] || follow.name)
+      ),
+      last && h(LastResult, { game: last, hide, onClick: back })
     ),
     h(
       "div",
-      { class: "lsp-strip" },
-      games.map((g) => h(GameCard, { key: g.id, game: g, ...card }))
+      { class: "lsp-strip", ref: strip },
+      shown.map((game) => h(GameCard, { key: game.id, game, hide, ...card })),
+      shown.length < games.length &&
+        h(
+          "button",
+          { type: "button", class: "lsp-more", onClick: () => setMore(true) },
+          `${games.length - shown.length} more`
+        )
     )
   );
 }
 
-function Hero({ games, hide, follows, open, now }) {
-  const [index, setIndex] = useState(0);
-  if (!games.length)
-    return h("div", { class: "lsp-hero lsp-hero-empty" }, "No upcoming games to feature.");
-  const game = games[Math.min(index, games.length - 1)];
-  const scores = !hide && ["live", "final"].includes(game.state);
-  const [a, b] = game.teams;
-  const live = game.state === "live";
-  const side = (t, right) =>
-    h(
-      "span",
-      { class: `lsp-hside${right ? " is-right" : ""}` },
-      h(Crest, { team: t, size: 50 }),
-      h(
-        "span",
-        null,
-        h("b", null, t.short || t.name, follows.some((f) => f.teamKey === t.teamKey) && star),
-        !hide && t.record && h("small", null, t.record)
-      )
-    );
-  const step = (d) => setIndex((index + d + games.length) % games.length);
-  const left = bandColor(a.color);
-  const right = bandColor(b.color);
+function LeagueTiles({ title, ids, open, all, round }) {
   return h(
-    "div",
-    {
-      class: "lsp-hero",
-      style: {
-        background: `linear-gradient(90deg,${left} 0%,${left}bf 35%,${left}73 50%,${right}73 50%,${right}bf 65%,${right} 100%)`
-      }
-    },
+    "section",
+    { class: "lsp-row" },
+    title && h("header", null, h("h3", null, title)),
     h(
-      "button",
-      { type: "button", class: "lsp-herobtn", onClick: () => open(game) },
-      h(
-        "span",
-        { class: "lsp-htop" },
+      "div",
+      { class: `lsp-strip ${round ? "lsp-bubbles" : "lsp-tiles"}` },
+      ids.map((id) =>
         h(
-          "span",
-          { class: `lsp-hbadge${live ? " is-live" : ""}` },
-          live ? "LIVE" : statusText(game, now, hide)
-        ),
-        h(Mark, { id: game.leagueId, name: game.league, size: 22 })
+          "button",
+          { type: "button", key: id, onClick: () => open(id) },
+          h("i", null, h(Mark, { id, name: leagues[id], size: round ? 50 : 38 })),
+          h("b", null, leagues[id])
+        )
       ),
-      h(
-        "span",
-        { class: "lsp-hmid" },
-        side(a, false),
-        h("span", { class: "lsp-hvs" }, scores ? `${a.score} – ${b.score}` : "AT"),
-        side(b, true)
-      ),
-      h(
-        "span",
-        { class: "lsp-hfoot" },
-        [game.league, game.venue, statusText(game, now, hide)].filter(Boolean).join(" · ")
-      )
-    ),
-    games.length > 1 &&
-      h(
-        "span",
-        { class: "lsp-pager" },
-        h(IconButton, { icon: "back", label: "Previous game", onClick: () => step(-1) }),
-        games.map((g, i) => h("i", { key: g.id, class: i === index ? "is-on" : "" })),
-        h(IconButton, { icon: "next", label: "Next game", onClick: () => step(1) })
-      )
+      all &&
+        h(
+          "button",
+          { type: "button", key: "all", onClick: all.open },
+          h("i", null, h(Icon, { name: all.icon, size: 28 })),
+          h("b", null, all.label)
+        )
+    )
   );
 }
 
-function teamForm(games, teamKey) {
-  return games
-    .slice(0, 5)
-    .map((g) => {
-      const us = g.teams.find((t) => t.teamKey === teamKey);
-      const them = g.teams.find((t) => t !== us);
-      const d = Number(us?.score) - Number(them?.score);
-      return d > 0 ? "W" : d < 0 ? "L" : "D";
+/** All Events' side panel: the highlighted game, its table or the channels that have it. */
+function Panel({ game, look, hide, now, follows }) {
+  const { table } = useTable(!hide && hasTable(game.leagueId) ? game.leagueId : "");
+  const channels = copies(game.matches);
+  return h(
+    "aside",
+    { class: "lsp-side" },
+    h(
+      Band,
+      { game, look },
+      h(BigScore, { game, hide }),
+      h(Status, { game, now, hide }),
+      h("small", { class: "lsp-soft" }, game.league)
+    ),
+    h("h2", null, gameName(game)),
+    h(
+      "p",
+      { class: "lsp-soft" },
+      [game.venue || game.note, channelLine(game)].filter(Boolean).join(" · ")
+    ),
+    table?.rows.length
+      ? h(SpotTable, { table, game, follows })
+      : channels.length > 0 &&
+          h(
+            "section",
+            { class: "lsp-spottable" },
+            h("h3", { class: "lsp-over" }, "On your channels"),
+            channels
+              .slice(0, 6)
+              .map((c) =>
+                h(
+                  "p",
+                  { key: c.id },
+                  h("b", null, shortChannelName(c.name)),
+                  h("span", null, c.quality)
+                )
+              )
+          )
+  );
+}
+
+function DayRail({ date, today, set }) {
+  const names = { [-1]: "Yesterday", 0: "Today", 1: "Tomorrow" };
+  return h(
+    Rail,
+    { class: "lsp-pills lsp-days", current: date },
+    Array.from({ length: 15 }, (_, i) => {
+      const day = shiftDay(today, i - 7);
+      return h(
+        "button",
+        {
+          type: "button",
+          key: day,
+          class: "lsp-pill",
+          "aria-pressed": day === date,
+          onClick: () => set(day)
+        },
+        names[i - 7] ||
+          new Date(`${day}T12:00:00Z`).toLocaleDateString(undefined, {
+            weekday: "short",
+            day: "numeric",
+            timeZone: "UTC"
+          })
+      );
     })
-    .join(" ");
+  );
 }
 
 export function SportsHub({ api, bindBack, profile, getAccount, close, root, ...controls }) {
   const today = sportsDay();
   const now = useNow();
+  // Pages open on top of each other; Back takes the last one off.
+  const [trail, setTrail] = useState([{ view: "mine", sport: "", league: "" }]);
+  const page = trail[trail.length - 1];
+  const { view, sport, league } = page;
   const [date, setDate] = useState(today);
-  const [league, setLeague] = useState("basketball/nba");
   const [region, setRegion] = useState("US");
-  const [tab, setTab] = useState("My Sports");
+  const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
-  const [hide, setHide] = useState(false);
-  const [refresh, setRefresh] = useState(0);
+  const [hidden, setHidden] = useStored(`livetv:sportsHide:${profile}`, "");
+  const hide = hidden === "1";
+  const setHide = (on) => setHidden(on ? "1" : "");
+  const [stored, setLook] = useStored(`livetv:sportsCards:${profile}`, "split");
+  const look = STYLES.some(([id]) => id === stored) ? stored : "split";
+  const [picking, setPicking] = useState(stored === null);
+  const [changes, setChanges] = useState(0);
   const [data, setData] = useState(null);
+  const [follows, setFollows] = useState([]);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState(null);
+  const [lit, setLit] = useState("");
   const [reminder, setReminder] = useState("");
-  const [tableLeague, setTableLeague] = useState("");
-  const [tableOpen, setTableOpen] = useState(false);
+  const moved = useRef(false);
+  const content = useRef(null);
   const origin = useRef(null);
-  const game = data?.games.find((g) => g.id === selected);
-  const personal = tab === "My Sports" || tab === "Following";
-  const day = personal ? today : date;
-  function leave() {
+  const settle = useRef(0);
+  const loaded = useRef("");
+  const game = selected && (data?.games.find((g) => g.id === selected.id) || selected);
+
+  const go = (next, onTop) => {
+    moved.current = true;
+    setQuery("");
+    setSearching(false);
+    const target = { view: "all", sport: "", league: "", ...next };
+    setTrail(onTop ? [...trail, target] : [target]);
+  };
+  const openLeague = (id) => go({ sport: sportOf(id), league: id }, true);
+  const change = (next) => setTrail([...trail.slice(0, -1), { ...page, ...next }]);
+  function leaveGame() {
     setSelected(null);
     requestAnimationFrame(() => document.getElementById(origin.current)?.focus());
   }
+  function leavePicker() {
+    if (stored === null) setLook("split");
+    setPicking(false);
+  }
+  const back = picking
+    ? leavePicker
+    : game
+      ? leaveGame
+      : trail.length > 1
+        ? () => setTrail(trail.slice(0, -1))
+        : null;
   useEffect(() => {
-    bindBack(game ? leave : null);
+    bindBack(back);
     return () => bindBack(null);
-  }, [game]);
+  }, [picking, game, trail]);
+  // The button that opened a page can be gone with the old one; the keyboard goes on from the new page.
+  useEffect(() => {
+    if (!moved.current || content.current.contains(document.activeElement)) return;
+    const bar = content.current.querySelector(".lsp-bar");
+    const next = bar.querySelector('[aria-pressed="true"]') || bar.querySelector("button");
+    next.focus({ preventScroll: true });
+  }, [trail]);
+  useEffect(() => {
+    if (searching) content.current.querySelector(".lsp-search input")?.focus();
+  }, [searching]);
+  useEffect(() => () => clearTimeout(settle.current), []);
+
+  // Tables, All leagues and Pick Your Teams keep the schedule that is already there.
+  const schedule = { mine: today, all: `${date} ${sport} ${league}`, networks: today }[view];
+  const place = schedule ? `${view} ${schedule} ${region}` : loaded.current;
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     setError("");
-    setData(null);
-    async function board(id, from, to) {
-      try {
-        return await scoreboard(id, from, to, signal);
-      } catch {
-        if (!signal.aborted) setError("Some scoreboards are unavailable. Showing what loaded.");
-        return [];
-      }
-    }
+    if (loaded.current !== place) setData(null);
+    loaded.current = place;
+    const day = view === "all" ? date : today;
     async function games(context) {
-      if (tab === "Networks") return [];
-      if (!personal) return league ? board(league, date, date) : [];
-      const ids = [...new Set((context.follows || []).map((f) => f.leagueId))].filter(
-        hasScoreboard
-      );
-      // Followed leagues only, a few days back for results and the coming week.
-      if (!ids.length) return league ? board(league, today, today) : [];
-      const list = ids.slice(0, 4);
-      const rows = await Promise.all(
-        list.map((id) => board(id, shiftDay(today, -3), shiftDay(today, 6)))
-      );
-      return rows.flat();
+      const followed = context.follows.map((f) => f.leagueId);
+      let plan = [];
+      if (view === "mine") plan = boardPlan([...new Set(followed)].filter(hasScoreboard), today);
+      else if (view === "all")
+        plan = (league ? [league] : leaguesOf(sport, followed, region))
+          .filter(hasScoreboard)
+          .slice(0, sport ? ONE_SPORT : EVERY_SPORT)
+          .map((id) => [id, day]);
+      const boards = await scoreboards(plan, signal);
+      if (boards.failed && !signal.aborted)
+        setError("Some scoreboards are unavailable. Showing what loaded.");
+      return boards.games;
     }
     const range = { from: day, to: day, region, channelsFrom: "" };
     loadSchedule(api, range, games, { match: (g) => sportsDay(g.start) === day })
-      .then((result) => !signal.aborted && setData(result))
+      .then((result) => {
+        if (signal.aborted) return;
+        setFollows(result.follows || []);
+        setData(result);
+        // Without follows there is nothing on My Sports yet, so Sports opens on the day's games.
+        if (view === "mine" && !result.follows?.length && !moved.current)
+          setTrail([{ view: "all", sport: "", league: "" }]);
+      })
       .catch((e) => !signal.aborted && setError(e.message));
     return () => controller.abort();
-  }, [league, date, region, refresh, tab === "Networks", personal]);
+  }, [place, changes]);
   useEffect(() => {
     let active = true;
     async function check() {
@@ -327,8 +373,9 @@ export function SportsHub({ api, bindBack, profile, getAccount, close, root, ...
       clearInterval(timer);
     };
   }, [data]);
-  // Scores move on by themselves while a game is on; hidden tabs stay quiet.
-  const liveLeagues = [
+  // Scores move on by themselves while a game is on; hidden tabs stay quiet. Only the league days
+  // with a game under way are asked for again.
+  const live = [
     ...new Set(
       (data?.games || [])
         .filter(
@@ -338,32 +385,29 @@ export function SportsHub({ api, bindBack, profile, getAccount, close, root, ...
             g.start <= now &&
             now <= g.end + 7200000
         )
-        .map((g) => g.leagueId)
+        .map((g) => `${g.leagueId} ${sportsDay(g.start)}`)
     )
   ].join();
   useEffect(() => {
-    if (!liveLeagues) return;
+    if (!live) return;
     const controller = new AbortController();
     const { signal } = controller;
     let busy = false;
     const timer = setInterval(async () => {
       if (document.hidden || busy) return;
       busy = true;
-      const day = sportsDay();
-      const boards = await Promise.allSettled(
-        // A late game still belongs to the day before.
-        liveLeagues.split(",").map((id) => scoreboard(id, shiftDay(day, -1), day, signal))
-      );
+      const pairs = live.split(",").map((pair) => pair.split(" "));
+      const fresh = await scoreboards(pairs, signal, (id, day) => scoreboard(id, day, day, signal));
       busy = false;
-      const fresh = boards.flatMap((b) => (b.status === "fulfilled" ? b.value : []));
-      if (!signal.aborted && fresh.length)
-        setData((d) => d && { ...d, games: mergeScores(d.games, fresh) });
+      if (!signal.aborted && fresh.games.length)
+        setData((d) => d && { ...d, games: mergeScores(d.games, fresh.games) });
     }, 45000);
     return () => {
       clearInterval(timer);
       controller.abort();
     };
-  }, [liveLeagues]);
+  }, [live]);
+
   async function follow(g, t, existing) {
     try {
       const id = existing?.id || t?.id || (await sportsId("sports-league", g.leagueId));
@@ -378,312 +422,353 @@ export function SportsHub({ api, bindBack, profile, getAccount, close, root, ...
         name: g.league,
         ...team
       };
-      setData(
-        (previous) =>
-          previous && {
-            ...previous,
-            follows: existing
-              ? previous.follows.filter((f) => f.id !== id)
-              : [...previous.follows.filter((f) => f.id !== id), item]
-          }
-      );
+      setFollows((list) => [...list.filter((f) => f.id !== id), ...(existing ? [] : [item])]);
+      setChanges((n) => n + 1);
     } catch (e) {
       setError(e.message);
     }
   }
-  const open = (g) => {
-    origin.current = `tv-${g.id}`;
-    setSelected(g.id);
+  const open = (g, from = `tv-${g.id}`) => {
+    origin.current = from || "lsp-spot";
+    setSelected(g);
   };
-  const follows = data?.follows || [];
-  const message = error && h("p", { role: "alert", class: "ltv-error" }, error);
+  /** The spotlight follows the highlighted card once the pointer or focus rests on it. */
+  const highlight = (g) => {
+    clearTimeout(settle.current);
+    settle.current = setTimeout(() => setLit(g.id), 200);
+  };
+
+  const needle = query.trim().toLowerCase();
+  const games = (data?.games || []).filter(
+    (g) =>
+      (view !== "all" ||
+        !sport ||
+        (league ? g.leagueId === league : sportOf(g.leagueId) === sport)) &&
+      `${g.title} ${g.league} ${(g.broadcasts || []).join(" ")}`.toLowerCase().includes(needle)
+  );
+  const followed = [...new Set(follows.map((f) => f.leagueId))].filter((id) => leagues[id]);
+  const rows = !data
+    ? []
+    : view === "mine"
+      ? myRows(games, follows, now)
+      : view === "all"
+        ? dayRows(games, now)
+        : [];
+  const first = rows[0]?.games[Math.max(0, rows[0].start)];
+  const spot = rows.length > 0 && (games.find((g) => g.id === lit) || first);
+  const card = { look, hide, follows, open, highlight, now, profile, getAccount };
+  const list = rows.map((row) => h(Row, { key: `${place} ${row.key}`, row, ...card }));
+  const common = { followed, follows, region };
+
   const alert =
     reminder &&
     h(
       "p",
       { role: "alert", class: "lsp-reminder" },
       h(Icon, { name: "bell", size: 16 }),
-      " Starting soon: ",
-      reminder,
-      " ",
-      button("Dismiss", () => setReminder(""), { class: "ltv-chip" })
-    );
-  if (game)
-    return h(
-      "div",
-      { class: "ltv-page lsp lsp-game" },
-      alert,
-      message,
-      h(Game, {
-        key: game.id,
-        game,
-        games: data.games,
-        api,
-        hide,
-        toggleScores: () => setHide(!hide),
-        now,
-        open: (g) => setSelected(g.id),
-        close: leave,
-        follow,
-        follows,
-        profile,
-        getAccount,
-        ...controls
-      })
+      h("span", null, "Starting soon: ", reminder),
+      button("Dismiss", () => setReminder(""), { class: "lsp-pill" })
     );
 
-  const needle = query.trim().toLowerCase();
-  const all = (data?.games || []).filter((g) =>
-    `${g.title} ${g.league} ${(g.broadcasts || []).join(" ")}`.toLowerCase().includes(needle)
-  );
-  const ahead = all
-    .filter((g) => g.state !== "final" && g.end >= now - 3600000)
-    .sort((a, b) => a.start - b.start);
-  const card = { hide, follows, open, now, profile, getAccount };
-  const pool = personal ? ahead.filter((g) => followed(g, follows)) : ahead;
-  const featured = (pool.length ? pool : ahead)
-    .filter((g) => g.teams?.length === 2)
-    .sort((a, b) => (b.state === "live") - (a.state === "live") || a.start - b.start)
-    .slice(0, 5);
-  const tableId =
-    tableLeague ||
-    follows.map((f) => f.leagueId).find(hasTable) ||
-    featured.map((g) => g.leagueId).find(hasTable) ||
-    (hasTable(league) ? league : "");
-  const tableLink = (id) =>
-    hasTable(id) &&
-    h(
-      "button",
-      {
-        type: "button",
-        class: "lsp-link",
-        onClick: () => {
-          setTableLeague(id);
-          setTableOpen(true);
-          document.querySelector(".lsp-table")?.scrollIntoView({ block: "nearest" });
-        }
-      },
-      "Table ›"
-    );
-  const leagueSection = (id, games, subtitle) =>
-    h(Section, {
-      key: id || subtitle,
-      title: leagues[id] || games[0]?.league || "Events",
-      mark: h(Mark, { id, name: leagues[id] || games[0]?.league, size: 20 }),
-      subtitle,
-      games,
-      action: tableLink(id),
-      ...card
-    });
-
-  const sections = [];
-  if (data && tab === "My Sports") {
-    for (const f of follows.filter((f) => f.kind === "league")) {
-      const games = ahead.filter((g) => g.leagueId === f.leagueId);
-      sections.push(
-        leagueSection(
-          f.leagueId,
-          games,
-          `League you follow · ${plural(games.length, "game")} this week`
-        )
-      );
-    }
-    for (const f of follows.filter((f) => f.kind === "team")) {
-      const mine = all.filter((g) => g.teams?.some((t) => t.teamKey === f.teamKey));
-      const results = mine.filter((g) => g.state === "final").sort((a, b) => b.start - a.start);
-      const next = mine.filter((g) => g.state !== "final").sort((a, b) => a.start - b.start);
-      sections.push(
-        h(Section, {
-          key: f.id,
-          title: f.short || f.name,
-          mark: h(Crest, { team: f, size: 22 }),
-          subtitle: hide ? "" : teamForm(results, f.teamKey),
-          games: [...results.slice(0, 3).reverse(), ...next.slice(0, 3)],
-          action: tableLink(f.leagueId),
-          ...card
+  const main = {
+    mine: () => [
+      spot && h(Spotlight, { key: "spot", game: spot, ...card }),
+      list,
+      data &&
+        !follows.length &&
+        h(
+          "div",
+          { key: "none", class: "lsp-nothing" },
+          h("b", null, "Follow teams and leagues to build My Sports"),
+          h("p", { class: "lsp-soft" }, "Their games, results and tables show up here."),
+          button("Pick your teams", () => go({ view: "follow" }, true), { class: "lsp-pill" })
+        ),
+      data &&
+        follows.length > 0 &&
+        !rows.length &&
+        h(
+          "p",
+          { key: "quiet", class: "lsp-note" },
+          needle ? "Nothing matches." : "No games from what you follow this week."
+        ),
+      data &&
+        follows.length > 0 &&
+        h(LeagueTiles, {
+          key: "leagues",
+          round: true,
+          ids: followed,
+          open: openLeague,
+          all: { icon: "star", label: "Follow more", open: () => go({ view: "follow" }, true) }
         })
-      );
-    }
-    if (!follows.length)
-      sections.push(
-        leagueSection(league, ahead.slice(0, 30), "Follow a team or league on a game page")
-      );
-  }
-  if (data && tab === "All Events") {
-    const byLeague = new Map();
-    for (const g of all) {
-      if (!byLeague.has(g.leagueId)) byLeague.set(g.leagueId, []);
-      byLeague.get(g.leagueId).push(g);
-    }
-    for (const [id, games] of byLeague)
-      sections.push(leagueSection(id, games, plural(games.length, "event")));
-  }
+    ],
+    all: () => {
+      const ids = leaguesOf(sport, followed, region).filter(hasScoreboard);
+      const all = sport && {
+        icon: sport === "more" ? "more" : sport,
+        label: "All leagues",
+        open: () => go({ view: "leagues", sport }, true)
+      };
+      const soccer = sport === "soccer";
+      const tiles =
+        !league &&
+        !needle &&
+        h(LeagueTiles, {
+          key: "leagues",
+          title: soccer ? "" : "Leagues",
+          round: soccer,
+          ids: ids.slice(0, soccer ? 8 : 12),
+          open: openLeague,
+          all
+        });
+      return [
+        league &&
+          h(
+            "header",
+            { key: "league", class: "lsp-leaguehead" },
+            h(Mark, { id: league, name: leagues[league], size: 72 }),
+            h(
+              "div",
+              null,
+              h("h2", null, leagues[league]),
+              h("p", { class: "lsp-soft" }, sports[sport])
+            ),
+            h(FollowPill, { id: league, follows, follow }),
+            hasTable(league) &&
+              h(
+                "button",
+                {
+                  type: "button",
+                  class: "lsp-pill",
+                  onClick: () => go({ view: "tables", league }, true)
+                },
+                h(Icon, { name: "trophy", size: 17 }),
+                "Table"
+              )
+          ),
+        h(
+          "div",
+          { key: "days", class: "lsp-dayline" },
+          h(DayRail, { date, today, set: setDate }),
+          regions
+        ),
+        soccer && tiles,
+        h(
+          "div",
+          { key: "games", class: "lsp-cols" },
+          h(
+            "div",
+            null,
+            list,
+            data &&
+              !rows.length &&
+              h(
+                "p",
+                { class: "lsp-note" },
+                needle
+                  ? "Nothing matches."
+                  : league
+                    ? `No ${leagues[league]} games on this day.`
+                    : "Nothing on for this day."
+              ),
+            !soccer && tiles
+          ),
+          spot && h(Panel, { game: spot, look, hide, now, follows })
+        )
+      ];
+    },
+    networks: () => [
+      h(
+        "div",
+        { key: "region", class: "lsp-dayline" },
+        h("h2", { class: "lsp-h2" }, "Networks"),
+        regions
+      ),
+      data &&
+        (data.networks.length
+          ? h(
+              "div",
+              { key: "list", class: "lsp-networks" },
+              data.networks.map((n) => {
+                const found = copies(n.matches);
+                return h(
+                  "details",
+                  { key: n.name },
+                  h(
+                    "summary",
+                    null,
+                    h(Icon, { name: "tv", size: 22 }),
+                    h("b", null, n.name),
+                    h("small", null, found.length > 1 ? `${found.length} channels` : found[0]?.name)
+                  ),
+                  h(ChannelPicker, { api, matches: n.matches, state: "live", ...controls })
+                );
+              })
+            )
+          : h("p", { key: "none", class: "lsp-note" }, "No matched networks."))
+    ],
+    tables: () => h(TablesPage, { league, choose: (id) => change({ league: id }), ...common }),
+    leagues: () => h(LeaguesPage, { key: sport, sport, open: openLeague, ...common }),
+    follow: () => h(FollowPage, { sport, league, choose: change, follow, needle, ...common })
+  };
+  const regions = h(
+    "label",
+    { class: "lsp-region" },
+    h("span", null, "Guide region"),
+    h(
+      "select",
+      { onChange: (e) => setRegion(e.target.value) },
+      ["US", "CA", "UK", "IE", "AU", "OTHER"].map((r) =>
+        h(
+          "option",
+          { key: r, value: r, selected: r === region },
+          r === "OTHER" ? "Other" : regionName(r)
+        )
+      )
+    )
+  );
+  const searchable = /^(mine|all|follow)$/.test(view);
 
   return h(
     "div",
     { class: "ltv-page lsp" },
-    alert,
-    h(
-      "header",
-      { class: "ltv-head" },
-      !root && h(IconButton, { icon: "back", label: "Back to Live TV", onClick: close }),
-      h("h1", { class: "ltv-title" }, "Sports"),
-      h("span", { class: "ltv-spacer" }),
-      h("b", { class: "ltv-clock" }, clock(now)),
-      h(IconButton, { icon: "refresh", label: "Refresh", onClick: () => setRefresh(refresh + 1) })
-    ),
     h(
       "div",
-      { class: "lsp-bar" },
+      { ref: content, inert: Boolean(game || picking) },
+      h("h1", { class: "lsp-sr" }, "Sports"),
+      !game && alert,
       h(
         "div",
-        { class: "lsp-tabs", role: "tablist" },
-        TABS.map((name) =>
-          h(
-            "button",
-            {
-              type: "button",
-              key: name,
-              role: "tab",
-              "aria-selected": tab === name,
-              onClick: () => setTab(name)
-            },
-            name
+        { class: "lsp-bar" },
+        h(
+          "nav",
+          { class: "lsp-main", "aria-label": "Sports pages" },
+          (trail.length > 1 || !root) &&
+            h(IconButton, {
+              icon: "back",
+              label: trail.length > 1 ? "Back" : "Back to Live TV",
+              onClick: trail.length > 1 ? back : close
+            }),
+          TABS.map(([id, icon, label]) =>
+            h(
+              "button",
+              {
+                type: "button",
+                key: id,
+                class: "lsp-pill",
+                "aria-pressed": view === id && !sport,
+                onClick: () => go({ view: id })
+              },
+              h(Icon, { name: icon, size: 18, fill: id === "mine" }),
+              label
+            )
           )
+        ),
+        searching && searchable
+          ? h(
+              "label",
+              { class: "lsp-search" },
+              h(Icon, { name: "search", size: 18 }),
+              h("input", {
+                type: "search",
+                placeholder: view === "follow" ? "Search teams" : "Search games, teams, leagues",
+                "aria-label": view === "follow" ? "Search teams" : "Search games, teams, leagues",
+                value: query,
+                onInput: (e) => setQuery(e.target.value)
+              })
+            )
+          : h(
+              Rail,
+              { class: "lsp-sports", current: sport },
+              sportsOrder(region).map((s) =>
+                h(Round, {
+                  key: s,
+                  icon: s,
+                  label: sports[s],
+                  "aria-pressed": sport === s && view !== "follow",
+                  onClick: () => go({ sport: s })
+                })
+              )
+            ),
+        h(
+          "div",
+          { class: "lsp-tools" },
+          searchable &&
+            h(Round, {
+              icon: searching ? "close" : "search",
+              label: searching ? "Close search" : "Search",
+              onClick: () => {
+                setSearching(!searching);
+                setQuery("");
+              }
+            }),
+          h(Round, {
+            icon: "trophy",
+            label: "Tables",
+            "aria-pressed": view === "tables",
+            onClick: () => view !== "tables" && go({ view: "tables", league }, true)
+          }),
+          h(Round, {
+            icon: hide ? "eyeOff" : "eye",
+            label: hide ? "Show scores" : "Hide scores",
+            onClick: () => setHide(!hide)
+          }),
+          h(Round, {
+            icon: "star",
+            label: "Follow",
+            "aria-pressed": view === "follow",
+            onClick: () => view !== "follow" && go({ view: "follow", sport, league }, true)
+          }),
+          h(Round, { icon: "cards", label: "Card style", onClick: () => setPicking(true) }),
+          h(Round, {
+            icon: "refresh",
+            label: "Refresh",
+            onClick: () => {
+              clearBoards();
+              setChanges(changes + 1);
+            }
+          }),
+          h("b", { class: "ltv-clock" }, clock(now))
         )
       ),
-      h("span", { class: "ltv-spacer" }),
-      tab !== "Networks" &&
-        h(
-          "label",
-          { class: "lsp-search" },
-          h("input", {
-            type: "search",
-            placeholder: "Search games, teams, leagues…",
-            "aria-label": "Search games, teams, leagues",
-            value: query,
-            onInput: (e) => setQuery(e.target.value)
-          }),
-          h(Icon, { name: "search", size: 18 })
-        ),
-      h(IconButton, {
-        icon: hide ? "eyeOff" : "eye",
-        label: hide ? "Show scores" : "Hide scores",
-        pressed: hide,
-        onClick: () => setHide(!hide)
-      })
+      error && h("p", { role: "alert", class: "ltv-error" }, error),
+      schedule &&
+        !data &&
+        !error &&
+        h("p", { role: "status", class: "lsp-note" }, "Loading schedule…"),
+      main[view]()
     ),
-    (tab === "All Events" || tab === "Networks") &&
+    game &&
       h(
-        "div",
-        { class: "lsp-filters" },
-        choose(
-          "Day (Eastern)",
-          Array.from({ length: 15 }, (_, i) => {
-            const d = shiftDay(today, i - 7);
-            return [d, i === 7 ? "Today" : d];
-          }),
-          date,
-          setDate
-        ),
-        choose(
-          "Guide region",
-          ["US", "CA", "UK", "IE", "AU", "OTHER"].map((r) => [r, r]),
-          region,
-          setRegion
-        ),
-        tab === "All Events" &&
-          choose("Scoreboard", [["", "Guide only"], ...competitions], league, setLeague)
-      ),
-    message,
-    !data && !error && h("p", { role: "status", class: "ltv-status" }, "Loading schedule…"),
-    data &&
-      (tab === "My Sports" || tab === "All Events") &&
-      h(
-        "div",
-        { class: "lsp-top" },
-        h(Hero, {
-          key: `${tab}:${featured.map((g) => g.id).join()}`,
-          games: featured,
+        Game,
+        {
+          key: game.id,
+          game,
+          api,
+          look,
           hide,
+          toggleScores: () => setHide(!hide),
+          now,
+          close: leaveGame,
+          follow,
           follows,
-          open,
-          now
-        }),
-        tableId
-          ? h(Table, {
-              leagueId: tableId,
-              follows,
-              expanded: tableOpen,
-              toggle: () => setTableOpen(!tableOpen)
-            })
-          : h(
-              "section",
-              { class: "lsp-table" },
-              h("p", { class: "lsp-dim" }, "Follow a league to see its table.")
-            )
+          profile,
+          getAccount,
+          ...controls
+        },
+        alert,
+        error && h("p", { role: "alert", class: "ltv-error" }, error)
       ),
-    sections,
-    data &&
-      tab === "All Events" &&
-      !sections.length &&
-      h("p", { class: "ltv-status" }, "No events in this selection."),
-    data &&
-      tab === "Following" &&
-      h(
-        "div",
-        { class: "lsp-follows" },
-        follows.length
-          ? follows.map((f) =>
-              h(
-                "div",
-                { class: "lsp-follow", key: f.id },
-                f.kind === "team"
-                  ? h(Crest, { team: f, size: 36 })
-                  : h(Mark, { id: f.leagueId, name: leagues[f.leagueId] || f.name, size: 36 }),
-                h(
-                  "span",
-                  null,
-                  h("b", null, f.kind === "team" ? f.name : leagues[f.leagueId] || f.name),
-                  h(
-                    "small",
-                    { class: "lsp-dim" },
-                    f.kind === "team" ? leagues[f.leagueId] || "Team" : "League"
-                  )
-                ),
-                button(
-                  "Unfollow",
-                  () =>
-                    follow(
-                      { leagueId: f.leagueId, league: f.name },
-                      f.kind === "team" ? f : null,
-                      f
-                    ),
-                  { class: "ltv-chip" }
-                )
-              )
-            )
-          : h("p", { class: "ltv-status" }, "Follow a team or league from any game page.")
-      ),
-    data &&
-      tab === "Networks" &&
-      (data.networks.length
-        ? h(
-            "div",
-            { class: "lsp-networks" },
-            data.networks.map((n) =>
-              h(
-                "details",
-                { key: n.name },
-                h("summary", null, n.name),
-                h(ChannelPicker, { api, matches: n.matches, state: "live", ...controls })
-              )
-            )
-          )
-        : h(
-            "p",
-            { class: "ltv-status" },
-            date === today ? "No matched networks." : "Networks are available for today."
-          ))
+    picking &&
+      !game &&
+      h(StylePicker, {
+        look,
+        hide,
+        setHide,
+        pick: (id) => {
+          setLook(id);
+          setPicking(false);
+        },
+        close: leavePicker
+      })
   );
 }

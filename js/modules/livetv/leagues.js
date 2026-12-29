@@ -223,3 +223,73 @@ export const leagues = {
   "volleyball/mens-college-volleyball": "Men's College Volleyball",
   "volleyball/womens-college-volleyball": "Women's College Volleyball"
 };
+
+/** The guide can't be scored: these have no public scoreboard. */
+export const hasScoreboard = (id) =>
+  Object.hasOwn(leagues, id) && !id.startsWith("guide/") && id !== "hockey/ahl";
+
+/** The sports of the top bar, in the order a North American and any other region sees them. */
+export const sports = {
+  football: "Football",
+  basketball: "Basketball",
+  hockey: "Hockey",
+  baseball: "Baseball",
+  soccer: "Soccer",
+  fighting: "Fighting",
+  racing: "Racing",
+  golf: "Golf",
+  tennis: "Tennis",
+  rugby: "Rugby",
+  cricket: "Cricket",
+  more: "More sports"
+};
+const elsewhere =
+  "soccer rugby cricket tennis racing golf fighting basketball football hockey baseball more";
+export const sportsOrder = (region) =>
+  /^(US|CA)$/.test(region) ? Object.keys(sports) : elsewhere.split(" ");
+
+const families = {
+  "rugby-league": "rugby",
+  "guide/rugby-league": "rugby",
+  "guide/rugby-union": "rugby",
+  mma: "fighting",
+  "guide/aew": "fighting",
+  "guide/boxing": "fighting",
+  "guide/wrestling": "fighting",
+  "guide/wwe": "fighting",
+  "guide/motogp": "racing",
+  "guide/cricket": "cricket"
+};
+export function sportOf(id = "") {
+  const kind = id.split("/")[0];
+  return families[id] || families[kind] || (Object.hasOwn(sports, kind) ? kind : "more");
+}
+
+// What All Events asks for, most followed first; the soccer list is Nuvio+IPTV's "Top leagues".
+export const topSoccer = (
+  "soccer/eng.1 soccer/esp.1 soccer/ita.1 soccer/ger.1 soccer/fra.1 soccer/uefa.champions " +
+  "soccer/uefa.europa soccer/uefa.europa.conf soccer/usa.1 soccer/fifa.world soccer/uefa.euro " +
+  "soccer/uefa.nations soccer/eng.fa soccer/eng.league_cup soccer/eng.2 soccer/mex.1"
+).split(" ");
+const northAmerica = (
+  "football/nfl basketball/nba hockey/nhl baseball/mlb football/college-football " +
+  "basketball/mens-college-basketball soccer/eng.1 soccer/uefa.champions soccer/usa.1 " +
+  "basketball/wnba mma/ufc racing/f1 racing/nascar-premier golf/pga tennis/atp tennis/wta"
+).split(" ");
+const world = [
+  ...topSoccer.slice(0, 7),
+  ..."soccer/eng.2 rugby/180659 cricket/panel racing/f1 mma/ufc golf/eur tennis/atp tennis/wta basketball/nba football/nfl".split(
+    " "
+  )
+];
+
+/** A sport's leagues (every sport's without one): `first`, then the best known, then by name. */
+export function leaguesOf(sport, first = [], region = "US") {
+  const known = sport === "soccer" ? topSoccer : /^(US|CA)$/.test(region) ? northAmerica : world;
+  const rest = Object.keys(leagues).sort((a, b) => leagues[a].localeCompare(leagues[b]));
+  return [...new Set([...first, ...known, ...(sport ? rest : [])])].filter(
+    (id) => Object.hasOwn(leagues, id) && (!sport || sportOf(id) === sport)
+  );
+}
+export const isWomens = (id) =>
+  /women|wnba|nwsl|pwhl|lpga|wta|softball|\.w\.|\.w$|\.(wwc|wworld|wchampions|weuro)/.test(id);

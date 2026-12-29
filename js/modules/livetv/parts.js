@@ -84,25 +84,32 @@ export function IconButton({ icon, label, onClick, pressed }) {
   );
 }
 
-/** Channels of a real group, a search, or one of the local virtual groups. */
-export function useChannels(api, groupId, query, virtual, remember, emptyText = "") {
+/**
+ * Channels of a real group, a search, or one of the virtual groups. A new `lineup` number loads the
+ * same list again, without clearing it meanwhile.
+ */
+export function useChannels(api, groupId, query, virtual, lineup, emptyText = "") {
   const [state, setState] = useState({ rows: [], status: "", error: "" });
-  const virtualKey = virtual && virtual.map((c) => c.id).join(",");
+  const virtualKey = virtual && virtual.map((c) => `${c.id}${c.name}`).join(",");
+  const listed = useRef("");
   useEffect(() => {
     if (virtual) {
+      listed.current = "";
       setState({ rows: virtual, status: virtual.length ? "" : emptyText, error: "" });
       return;
     }
     if (!groupId && !query) return;
     let active = true;
-    setState({ rows: [], status: query ? "Searching…" : "Loading channels…", error: "" });
+    const key = query ? `?${query}` : groupId;
+    if (listed.current !== key)
+      setState({ rows: [], status: query ? "Searching…" : "Loading channels…", error: "" });
     const timer = setTimeout(
       () =>
         api
           .channels(query ? "" : groupId, query)
           .then((rows) => {
             if (!active) return;
-            remember(rows);
+            listed.current = key;
             setState({
               rows,
               status: rows.length
@@ -120,7 +127,7 @@ export function useChannels(api, groupId, query, virtual, remember, emptyText = 
       active = false;
       clearTimeout(timer);
     };
-  }, [groupId, query, virtualKey]);
+  }, [groupId, query, virtualKey, lineup]);
   return state;
 }
 

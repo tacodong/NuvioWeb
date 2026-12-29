@@ -2,9 +2,9 @@
 import { Playlists } from "./playlists.js";
 import { SportsHub } from "./hub.js";
 import { h, render } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { createClient } from "./api.js";
-import { favoriteChannels, pushRecent, readRecent } from "./epg.js";
+import { pushRecent, readRecent } from "./epg.js";
 import { FAVORITES, RECENT } from "./parts.js";
 import { Home } from "./home.js";
 import { TvGuide } from "./tvguide.js";
@@ -12,6 +12,9 @@ import { styles } from "./styles.js";
 import { releaseLogos, setLogoClient } from "./logos.js";
 
 const VIEW_KEY = "livetv:view";
+/** Settings changed in the desktop app arrive while the page is open. */
+const FIRST_CHECK = 8_000;
+const CHECK = 60_000;
 function remembered() {
   try {
     return JSON.parse(sessionStorage.getItem(VIEW_KEY)) || {};
@@ -105,15 +108,9 @@ function App({
   const [source, setSource] = useState("");
   const [groupId, setGroupId] = useState(saved.group || "");
   const [recent, setRecent] = useState(() => readRecent(localStorage, profile));
-  const [favorites, setFavorites] = useState(new Set());
   const [favoriteRows, setFavoriteRows] = useState([]);
-  // Channel loads finish after renders, so they read the current favourites from a ref.
-  const favoritesRef = useRef(favorites);
-  favoritesRef.current = favorites;
-  const updateFavorites = (ids, seen = []) => {
-    setFavorites(ids);
-    setFavoriteRows(favoriteChannels(localStorage, profile, ids, seen));
-  };
+  const favorites = useMemo(() => new Set(favoriteRows.map((c) => c.id)), [favoriteRows]);
+  const [lineup, setLineup] = useState(0);
   const [status, setStatus] = useState("Loading sources…");
   const [error, setError] = useState("");
   const [playing, setPlaying] = useState(false);
@@ -152,7 +149,7 @@ function App({
       }
       api
         .favorites()
-        .then((ids) => active && updateFavorites(new Set(ids)))
+        .then((rows) => active && setFavoriteRows(rows))
         .catch(() => {});
     }
     void load();
@@ -160,6 +157,43 @@ function App({
       active = false;
     };
   }, [retry]);
+
+  useEffect(() => {
+    if (sportsOnly) return;
+    let active = true;
+    let known;
+    async function check() {
+      if (document.hidden) return;
+      try {
+        const revision = await api.revision();
+        if (known !== undefined && revision !== known) {
+          const [rows, categories, starred] = await Promise.all([
+            api.sources(),
+            api.groups(),
+            api.favorites()
+          ]);
+          if (!active || !rows.length) return;
+          setStatus("");
+          setSources(rows);
+          setAllGroups(categories);
+          setFavoriteRows(starred);
+          setSource((id) => (rows.some((s) => s.id === id) ? id : rows[0].id));
+          setLineup((n) => n + 1);
+        }
+        known = revision;
+      } catch {
+        // Tried again at the next check.
+      }
+    }
+    void check();
+    const first = setTimeout(check, FIRST_CHECK);
+    const timer = setInterval(check, CHECK);
+    return () => {
+      active = false;
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, []);
 
   useEffect(() => {
     if (sportsOnly) return;
@@ -181,19 +215,17 @@ function App({
   ].filter(Boolean);
   const sourceGroups = allGroups.filter((g) => g.sourceId === source);
   const groups = [...virtualGroups, ...sourceGroups];
-  const group =
-    groups.find((g) => g.id === groupId) ||
-    groups.find((g) => g.id !== FAVORITES || favoriteRows.length);
+  const group = groups.find((g) => g.id === groupId) || groups[0];
   const virtual = group?.id === RECENT ? recent : group?.id === FAVORITES ? favoriteRows : null;
 
   async function toggleFavorite(channel) {
     const on = !favorites.has(channel.id);
     try {
       await api.favorite(channel.id, on);
-      const next = new Set(favoritesRef.current);
-      if (on) next.add(channel.id);
-      else next.delete(channel.id);
-      updateFavorites(next, [channel]);
+      setFavoriteRows((rows) => [
+        ...rows.filter((c) => c.id !== channel.id),
+        ...(on ? [channel] : [])
+      ]);
     } catch (e) {
       setError(e.message);
     }
@@ -223,10 +255,7 @@ function App({
     group,
     selectGroup: setGroupId,
     virtual,
-    remember: (rows) => {
-      const ids = favoritesRef.current;
-      if (rows.some((row) => ids.has(row.id))) updateFavorites(ids, rows);
-    },
+    lineup,
     favorites,
     toggleFavorite,
     searching,

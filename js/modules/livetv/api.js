@@ -25,7 +25,9 @@ export function createClient(
       method,
       headers: {
         Authorization: `Bearer ${token}`,
-        ...(/^(sports|favorites)\b/.test(path) && { "X-Nuvio-Profile": String(profile) }),
+        ...(/^(sports|favorites|sources|groups|channels)\b/.test(path) && {
+          "X-Nuvio-Profile": String(profile)
+        }),
         ...(body && { "Content-Type": "application/json" })
       },
       body: body && JSON.stringify(body),
@@ -56,6 +58,8 @@ export function createClient(
   }
   return {
     sources: () => api("sources"),
+    /** Changes whenever the account's synced playlists or their settings do. */
+    revision: () => api("sources?snapshot=1").then((data) => data?.syncRevision ?? ""),
     playlists: () => api("playlists"),
     addPlaylist: (playlist) => api("playlists", playlist),
     removePlaylist: (id) => api(`playlists/${encodeURIComponent(id)}`, undefined, "DELETE"),
@@ -66,7 +70,7 @@ export function createClient(
         throw new Error("Invalid guide window");
       return api(`guide?${new URLSearchParams({ channelIds: channelIds.join(","), from, to })}`);
     },
-    favorites: () => api("favorites"),
+    favorites: () => api("channels?favorites=1"),
     /** Logos sit behind the bearer API, so an <img> cannot load them directly. */
     logo(path) {
       const m = /^\/api\/livetv\/(logo\/[\w-]{22})$/.exec(path || "");
