@@ -3,9 +3,10 @@
 import { modernStyles } from "./modernStyles.js";
 import { sportsStyles } from "./sportsStyles.js";
 import { liveStyles } from "./liveStyles.js";
+import { multiviewStyles } from "./multiviewStyles.js";
 
 export const styles = `
-#liveTv,#sports{padding:0;background-color:var(--bg-color)}
+#liveTv,#sports,#multiview{padding:0;background-color:var(--bg-color)}
 .ltv{--ltv-chw:230px;--ltv-top:24px;--ltv-bottom:32px;--ltv-gutter:var(--browser-page-gutter,var(--tv-safe-gutter));position:relative;box-sizing:border-box;min-height:100vh;padding:var(--ltv-top) var(--ltv-gutter) var(--ltv-bottom);color:var(--text-color);font:15px/1.35 var(--app-font-family);letter-spacing:normal;text-align:left;-webkit-font-smoothing:antialiased}
 .ltv.has-nav{--ltv-top:calc(var(--browser-floating-nav-top,20px) + var(--browser-floating-nav-height,52px) + 12px)}
 html[data-nav-placement=bottom] .ltv.has-nav{--ltv-top:calc(env(safe-area-inset-top,0px) + 16px);--ltv-bottom:calc(env(safe-area-inset-bottom,0px) + 96px)}
@@ -61,4 +62,4 @@ html[data-nav-placement=bottom] .ltv.has-nav{--ltv-top:calc(env(safe-area-inset-
 @media (max-width:900px){.ltv .ltv-title{font-size:30px}}
 ${sportsStyles}
 ${modernStyles}
-${liveStyles}`;
+${liveStyles}${multiviewStyles}`;

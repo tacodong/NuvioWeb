@@ -727,6 +727,8 @@ export function SportsHub({
             "aria-pressed": view === "follow",
             onClick: () => view !== "follow" && go({ view: "follow", sport, league }, true)
           }),
+          controls.openMultiview &&
+            h(Round, { icon: "multiview", label: "Multiview", onClick: controls.openMultiview }),
           h(Round, { icon: "cards", label: "Card style", onClick: () => setPicking(true) }),
           h(Round, {
             icon: "refresh",

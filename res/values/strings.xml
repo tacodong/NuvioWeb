@@ -566,6 +566,7 @@
     <string name="poster_view_larger">View poster</string>
     <string name="choose_stream">Choose stream</string>
     <string name="stream_copy_link">Copy stream link</string>
+    <string name="stream_add_multiview">Add to Multiview</string>
     <string name="stream_open_external">Open in external player</string>
     <string name="stream_open_internal">Open in internal player</string>
     <string name="stream_opening_player">Opening player…</string>

@@ -30,6 +30,7 @@ const ROUTE_TITLES = {
   watchParty: "Watch party",
   stream: "Select Stream",
   detail: "Details",
+  multiview: "Multiview", // Optional Live TV module
   player: ""
 };
 

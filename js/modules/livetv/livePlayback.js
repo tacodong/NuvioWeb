@@ -19,9 +19,19 @@ export function playsNatively(video, Hls = globalThis.Hls) {
 
 /**
  * `change(patch)` reports only what changed: status (loading, playing, error), error, paused,
- * blocked, behind, height, fps, audio and captions.
+ * blocked, behind, height, fps, audio and captions. Multiview passes `tuning` for hls.js, its own
+ * words for a refused stream, and `replayable` for sources that may have an end. `playback` answers
+ * with a playlist's address, or `{ file }` for one the browser opens itself.
  */
-export function createLivePlayback({ video, playback, loadHls, change }) {
+export function createLivePlayback({
+  video,
+  playback,
+  loadHls,
+  change,
+  tuning,
+  refused = ELSEWHERE,
+  replayable = false
+}) {
   let turn = 0;
   let hls = null;
   let channel = null;
@@ -86,14 +96,15 @@ export function createLivePlayback({ video, playback, loadHls, change }) {
       return;
     }
     if (mine !== turn) return;
-    const native = playsNatively(video);
+    const native = Boolean(url.file) || playsNatively(video);
     if (!native) {
       await loadHls().catch(() => {});
       if (mine !== turn) return;
     }
     alive = Date.now();
     const Hls = globalThis.Hls;
-    if (native || !Hls?.isSupported()) {
+    if (url.file) video.src = url.file;
+    else if (native || !Hls?.isSupported()) {
       if (!video.canPlayType("application/vnd.apple.mpegurl"))
         return stop("This browser can’t play live channels.");
       video.src = url;
@@ -110,7 +121,8 @@ export function createLivePlayback({ video, playback, loadHls, change }) {
       capLevelToPlayerSize: true,
       manifestLoadingTimeOut: OPENING - 5000,
       manifestLoadingMaxRetry: 1,
-      ...(bandwidth && { abrEwmaDefaultEstimate: bandwidth })
+      ...(bandwidth && { abrEwmaDefaultEstimate: bandwidth }),
+      ...tuning
     });
     hls = engine;
     engine.on(Hls.Events.LEVEL_LOADED, () => {
@@ -124,7 +136,7 @@ export function createLivePlayback({ video, playback, loadHls, change }) {
         if (wanted) play();
         return;
       }
-      if (event.response?.code === 401 && Date.now() - alive < ASLEEP) return stop(ELSEWHERE);
+      if (event.response?.code === 401 && Date.now() - alive < ASLEEP) return stop(refused);
       fail(mine, "");
     });
     engine.loadSource(url);
@@ -231,7 +243,10 @@ export function createLivePlayback({ video, playback, loadHls, change }) {
   on("error", () => {
     if (!hls && hasSource()) fail(turn, "");
   });
-  on("ended", () => fail(turn, ""));
+  on("ended", () => {
+    if (replayable && Number.isFinite(video.duration)) report({ paused: true });
+    else fail(turn, "");
+  });
   on("play", () => (wanted = true));
   const hasSource = () => Boolean(hls || video.hasAttribute("src"));
 
@@ -248,6 +263,12 @@ export function createLivePlayback({ video, playback, loadHls, change }) {
       wanted = true;
       report({ paused: false });
       start();
+    },
+    /** Lets go of the stream and its decoder until `retry`. */
+    hold() {
+      turn += 1;
+      release();
+      report({ status: "held", error: "" });
     },
     togglePause() {
       if (!hasSource()) return;

@@ -24,10 +24,10 @@ const LIST_STEP = 40;
 const SLEEP = [0, 15, 30, 45, 60, 90, 120];
 const QUIET = { status: "loading", error: "", audio: [], captions: [] };
 /** Sound carries over from one channel, and one visit, to the next. */
-const sound = { volume: 1, muted: false };
+export const sound = { volume: 1, muted: false };
 
 /** One bar control. The bar keeps the focus only for the keyboard: a click must not swallow keys. */
-function Control({ icon, label, text, onClick, pressed, className = "" }) {
+export function Control({ icon, label, text, onClick, pressed, className = "" }) {
   return h(
     "button",
     {
@@ -46,7 +46,7 @@ function Control({ icon, label, text, onClick, pressed, className = "" }) {
   );
 }
 
-function Panel({ title, close, back, children }) {
+export function Panel({ title, close, back, children }) {
   const ref = useRef(null);
   useEffect(() => {
     const node = ref.current;
@@ -192,7 +192,8 @@ export function LivePlayer({
   close,
   openGuide,
   guideLabel,
-  openPlayer
+  openPlayer,
+  toMultiview
 }) {
   const [channel, setChannel] = useState(first);
   const [zone, setZone] = useState(list);
@@ -453,6 +454,13 @@ export function LivePlayer({
           label: "Watch from the start",
           hint: marks.title,
           onClick: () => openPlayer(channel, show.id)
+        }),
+      toMultiview &&
+        h(MenuItem, {
+          icon: "multiview",
+          label: "Watch in Multiview",
+          hint: "Next to streams from your addons",
+          onClick: () => toMultiview(channel)
         }),
       h(MenuItem, {
         icon: "moon",

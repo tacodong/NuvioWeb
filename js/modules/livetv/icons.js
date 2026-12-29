@@ -43,6 +43,7 @@ const paths = {
   replay: "M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4M10 9l5 3-5 3z",
   close: "M6 6l12 12M18 6L6 18",
   networks: "M12 12h.01M12 12v9M8.5 15.5a5 5 0 1 1 7 0M5.6 18.4a9 9 0 1 1 12.8 0",
+  multiview: "M3 5h18v14H3zM12 5v14M3 12h18",
   cards: "M3 7h12v10H3zM18 9v6M21 11v2",
   check: "M5 12.5l4.5 4.5L19 7.5",
   form: "M5 20v-6M12 20V4M19 20v-9",

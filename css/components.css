@@ -24931,3 +24931,46 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
 .rating-menu-status.is-error {
   color: #ff8a8a;
 }
+
+/* Optional Live TV module: the streams waiting in Multiview (js/modules/livetv/multiviewHost.js). */
+.multiview-pill {
+  position: fixed;
+  z-index: 1150;
+  right: max(20px, env(safe-area-inset-right, 0px));
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 28px;
+  background: #242428;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.45);
+}
+
+.multiview-pill[hidden],
+body:has(#player[style*="display: block"]) .multiview-pill,
+body:has(.lpl) .multiview-pill {
+  display: none;
+}
+
+.multiview-pill button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 22px;
+  background: none;
+  color: #fff;
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.multiview-pill button:first-child {
+  background: #fff;
+  color: #111;
+  font-weight: 600;
+}
+
+.multiview-pill button:focus-visible {
+  outline: 3px solid #8ab4ff;
+  outline-offset: 2px;
+}

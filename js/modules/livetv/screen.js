@@ -10,6 +10,8 @@ import {
   renderDesktopNavigation
 } from "../../ui/components/desktopNavigation.js";
 import { getSidebarProfileState } from "../../ui/components/sidebarNavigation.js";
+import { multiviewOffered, multiviewSources, tray } from "./multiviewHost.js";
+import { channelTile, paneLimit } from "./multiviewTray.js";
 
 async function getToken() {
   if (SessionStore.isAnonymousSession || !(await AuthManager.refreshSessionIfNeeded())) return null;
@@ -28,25 +30,36 @@ export function createLiveTvScreen(getRouter, route = "liveTv") {
       ScreenUtils.show(container);
       // The browser shell's floating navigation, as the other root screens draw it.
       const browser = Platform.isBrowser();
+      const multiview = route === "multiview";
+      const openMultiview = () => getRouter().navigate("multiview");
       const nav = document.createElement("div");
       const root = document.createElement("div");
       root.className = "livetv-root";
       root.textContent = "Loading Live TV…";
       container.append(nav, root);
       const drawNav = (profile) => {
-        if (!browser || this.container !== container) return;
+        if (!browser || multiview || this.container !== container) return;
         nav.innerHTML = renderDesktopNavigation({ selectedRoute: route, profile });
         bindDesktopNavigationEvents(container);
       };
       drawNav(null);
-      if (browser) getSidebarProfileState().then(drawNav, () => {});
+      if (browser && !multiview) getSidebarProfileState().then(drawNav, () => {});
       try {
         const { mount } = await import("/livetv.bundle.js");
         if (this.container !== container) return;
         root.textContent = "";
         this.unmount = mount(root, {
           hostNavigation: browser,
-          startRoute: route === "sports" ? "sports" : null,
+          startRoute: route === "liveTv" ? null : route,
+          ...(multiview
+            ? { tray, limit: paneLimit(), sources: multiviewSources }
+            : multiviewOffered() && {
+                openMultiview,
+                toMultiview: (channel) => {
+                  tray.add(channelTile(channel));
+                  openMultiview();
+                }
+              }),
           immersive: (on) => {
             nav.hidden = on;
           },
@@ -59,10 +72,11 @@ export function createLiveTvScreen(getRouter, route = "liveTv") {
           profile: ProfileManager.getActiveProfileId(),
           getAccount: () => AuthManager.getEffectiveUserId(),
           back: () => getRouter().back(),
-          play: (streamUrl, playerTitle) =>
+          play: (streamUrl, playerTitle, requestHeaders = null) =>
             getRouter().navigate("player", {
               streamUrl,
               playerTitle,
+              requestHeaders,
               handoffReturnRoute: route,
               startFromBeginning: true,
               returnToStreamOnBack: false

@@ -119,6 +119,7 @@ import {
   prepareBrowserExternalPlaybackLaunch
 } from "../../components/browserExternalPlayer.js";
 import { clearExternalPlaybackHandoff } from "../../components/browserExternalPlaybackHandoff.js";
+import { addToMultiview, canAddToMultiview } from "../../../modules/livetv/multiviewHost.js";
 import { resolveExternalHandoffMediaUrl } from "../../components/externalHandoffMediaUrl.js";
 import { resolveExternalResumeSeconds } from "../../components/externalPlayerResume.js";
 import { bindBrowserPushReturn } from "../../components/browserPushReturn.js";
@@ -3217,7 +3218,7 @@ export const StreamScreen = {
     });
   },
 
-  getStreamContextMenuOptions() {
+  getStreamContextMenuOptions(stream = null) {
     const options = [
       {
         action: "copyLink",
@@ -3241,6 +3242,14 @@ export const StreamScreen = {
         action: "openExternal",
         label: t("stream_open_external", {}, "Open in external player"),
         icon: "open_in_new"
+      });
+    }
+    // Optional Live TV module
+    if (canAddToMultiview(this.params?.itemType, stream)) {
+      options.push({
+        action: "addToMultiview",
+        label: t("stream_add_multiview", {}, "Add to Multiview"),
+        icon: "grid_view"
       });
     }
     return options;
@@ -3283,7 +3292,7 @@ export const StreamScreen = {
     this.streamActionSheet = null;
     this.streamContextMenu?.destroy?.();
     this.streamContextMenu = null;
-    showMenu(this.getStreamContextMenuOptions(), header, (option) => {
+    showMenu(this.getStreamContextMenuOptions(stream), header, (option) => {
       if (option.action !== "openExternal") {
         void this.activateStreamContextMenuOption(stream, option);
         return;
@@ -3310,6 +3319,14 @@ export const StreamScreen = {
     }
     if (option.action === "copyLink") {
       return this.copyStreamLink(stream);
+    }
+    if (option.action === "addToMultiview") {
+      this.showStreamToast(
+        addToMultiview(stream, this.params?.itemTitle || this.params?.playerTitle, () =>
+          Router.navigate("multiview")
+        )
+      );
+      return true;
     }
     if (option.action === "openInternal") {
       await this.playStream(stream.id, { skipExternalRoute: true });

@@ -133,7 +133,7 @@ const MAX_SUSPENDED_LAYERS = 4;
 // decoder and network resources that must be released when they are left, never
 // retained merely to preserve navigation state. The movi route owns a WASM
 // demuxer and its cache, so it belongs here for the same reason as `player`.
-const NEVER_SUSPEND_ROUTES = new Set(["player"]);
+const NEVER_SUSPEND_ROUTES = new Set(["player", "multiview"]);
 
 // The inline styles the router owns on whichever screen is drawn as a layer.
 const LAYER_CHROME_PROPERTIES = [
@@ -221,7 +221,8 @@ export const Router = {
     ...(liveTvEnabled
       ? {
           liveTv: createLiveTvScreen(() => Router),
-          sports: createLiveTvScreen(() => Router, "sports")
+          sports: createLiveTvScreen(() => Router, "sports"),
+          multiview: createLiveTvScreen(() => Router, "multiview")
         }
       : {}),
     home: HomeScreen,
@@ -491,7 +492,9 @@ export const Router = {
           : currentScreen?.params?.handoffReturnRoute;
       const shouldLetPlayerReturnToStream =
         this.current === "player" &&
-        ["stream", "detail", "home", "library", "liveTv", "sports"].includes(playerReturnRoute) &&
+        ["stream", "detail", "home", "library", "liveTv", "sports", "multiview"].includes(
+          playerReturnRoute
+        ) &&
         state?.route === playerReturnRoute &&
         !currentScreen?.hasBackDismissableOverlay?.();
       // The Home sidebar does not own history traversal to another page.

@@ -30,7 +30,7 @@ The screens follow Nuvio+IPTV's **Modern** desktop interface (`modern.js`, `tvgu
 - **TV Guide** has a details panel, a group column that can be hidden and a time axis that pans freely. It loads 12 hours at a time and moves that window as you reach its edge, from the longest channel archive (one to seven days) back to three days ahead. The bar has day, now, Earlier and Later buttons; Page Up and Page Down move two hours. A live show tunes the channel, an archived one with `catchup` replays it, and any other opens its details.
 - **Channels** has the groups, the group's channels and a card for the highlighted channel. **Options** (or a right click) offers Watch, Start over, favorites and Past shows by day.
 - Below 1100 px the details card gives way to a button on each row; below 900 px the groups become a scrolling row and menus open from the bottom.
-- Not ported from the desktop app: programme artwork, the preview window (off by default there), quality badges, group and channel editing, recording, multi-view and the display settings. Channel names wrap instead of being cut.
+- Not ported from the desktop app: programme artwork, the preview window (off by default there), quality badges, group and channel editing, recording and the display settings. Channel names wrap instead of being cut.
 
 - `GET /api/livetv/guide?channelIds=…&from=…&to=…` loads now/next for the visible channels, at most 200 IDs per request and a 12-hour window (`epg.js` holds the window, placement and now/next maths).
 - `GET /api/livetv/channels?favorites=1` lists the profile's favorites, in order, and `PUT`/`DELETE /api/livetv/favorites/{channelId}` back the star on each row. Sources, groups, channels, favorites and Sports requests carry `X-Nuvio-Profile`, because the server may apply that profile's favorites, hidden groups and channels, names and followed teams from Nuvio+IPTV's saved setup. Eight seconds after opening and then every minute, the page asks for `sources?snapshot=1` and reloads its lists in place if `syncRevision` changed. Recents stay in local storage (`livetv:recent:<profile>`).
@@ -48,7 +48,19 @@ The screens follow Nuvio+IPTV's **Modern** desktop interface (`modern.js`, `tvgu
 - **Backspace** returns to the previous channel, **Left** opens the channel list, **Right** shows what is on, **Space** pauses, **M** mutes, **F** is full screen, **G** opens the guide, **Escape** closes. The bar hides after five seconds.
 - **More** has the previous channel, audio tracks, captions, favorites, Watch from the start, the sleep timer and Reload.
 - A failed stream is opened again after one and three seconds, then the player says so. A stream ended by the host (401) is not reopened by itself: two devices on one account would keep taking it from each other.
-- Not ported, because a browser or this host cannot do them: recording, Multiview (one stream per account), audio delay, and backup copies of a channel outside Sports. The channel list has Recents and Favorites, so there is no separate Quick Channels shelf.
+- Not ported, because a browser or this host cannot do them: recording, audio delay, and backup copies of a channel outside Sports. The channel list has Recents and Favorites, so there is no separate Quick Channels shelf.
+
+## Multiview
+
+Several addon streams side by side, opened from the **Multiview** button in Sports, from **Watch in Multiview** in the live player's **More** menu, or by right-clicking a stream and choosing **Add to Multiview**. Nothing plays until it is opened. `multiview.js` is the screen (route `multiview`), `multiviewTray.js` the chosen streams, `multiviewRules.js` the stream, strain and key rules (tested in `multiview.test.mjs`), `multiviewHost.js` the app side with the "Open Multiview" button, and `multiviewStyles.js` the styles.
+
+- Up to four streams on a computer with a mouse, two on tablets and TVs, and none on phones (a screen under 700 px on its short side).
+- Addon streams go straight from their source to the browser. Only one Live TV channel can join, because the host allows one stream per account; picking another replaces it.
+- It plays HLS and files the browser can open. Torrents, DASH, MPEG-TS and streams that need request headers a browser cannot send are refused in their own tile, with **Open by itself** for the app's player. The others carry on.
+- One stream has the sound. HLS quality follows the size of the tile when the stream offers several.
+- If frames are lost or streams stall for about 15 seconds, the last silent stream is paused with a **Play again** button. After ten seconds behind another tab only the stream with sound goes on.
+- Keys: **1** to **4** move the sound, **M** mutes, **F** is full screen, **Escape** or **Backspace** goes back.
+- The chosen streams are kept in memory only, because their addresses are often private, and are dropped when the profile changes. The router never keeps this screen alive under another one, so leaving it stops every video.
 
 ## Sports Hub and game pages
 
@@ -82,16 +94,17 @@ A host can also require a site-wide access code. It then answers API calls with 
 
 Line numbers refer to this phase's source, not generated output.
 
-| File and lines                                                          | Purpose                                                             |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `js/ui/components/desktopNavigation.js:5–6,28`                          | Conditional desktop item                                            |
-| `js/ui/components/sidebarNavigation.js:7–8,38`                          | Conditional sidebar item and action                                 |
-| `js/ui/navigation/router.js:4–6,214,481`                                | Register the optional route and recognize its player history return |
-| `js/ui/screens/player/playerScreen.js:9117,9174`                        | Accept the catalog as the history or fallback Back destination      |
-| `scripts/build.mjs:501–513`                                             | Build separate ESM entry; keep its import external to the shell     |
-| `scripts/envProperties.mjs:21`                                          | Allowlist the public switch                                         |
-| `docker-compose.yml:10`, `docker/nginx-entrypoint.d/40-nuvio-env.sh:76` | Pass the switch to the runtime writer                               |
-| `package.json:69`, `package-lock.json:27,3468`                          | Preact dependency and resolution                                    |
+| File and lines                                                                         | Purpose                                                             |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `js/ui/components/desktopNavigation.js:5–6,28`                                         | Conditional desktop item                                            |
+| `js/ui/components/sidebarNavigation.js:7–8,38`                                         | Conditional sidebar item and action                                 |
+| `js/ui/navigation/router.js:4–6,214,481`                                               | Register the optional route and recognize its player history return |
+| `js/ui/screens/player/playerScreen.js:9117,9174`                                       | Accept the catalog as the history or fallback Back destination      |
+| `js/ui/screens/stream/streamScreen.js`, `css/components.css`, `res/values/strings.xml` | Add to Multiview in the stream menu, and its floating button        |
+| `scripts/build.mjs:501–513`                                                            | Build separate ESM entry; keep its import external to the shell     |
+| `scripts/envProperties.mjs:21`                                                         | Allowlist the public switch                                         |
+| `docker-compose.yml:10`, `docker/nginx-entrypoint.d/40-nuvio-env.sh:76`                | Pass the switch to the runtime writer                               |
+| `package.json:69`, `package-lock.json:27,3468`                                         | Preact dependency and resolution                                    |
 
 ## Verification
 

@@ -9,6 +9,7 @@ import { FAVORITES, RECENT } from "./parts.js";
 import { Home } from "./home.js";
 import { TvGuide } from "./tvguide.js";
 import { LivePlayer } from "./live.js";
+import { Multiview } from "./multiview.js";
 import { styles } from "./styles.js";
 import { releaseLogos, setLogoClient } from "./logos.js";
 
@@ -394,6 +395,12 @@ function App({
           if (!sportsOnly) setRoute("guide");
         },
         guideLabel: sportsOnly ? "Sports" : "TV Guide",
+        toMultiview:
+          controls.toMultiview &&
+          ((channel) => {
+            setLive(null);
+            controls.toMultiview(channel);
+          }),
         openPlayer: (channel, programmeId) => {
           setLive(null);
           void openPlayer(channel, programmeId);
@@ -408,11 +415,14 @@ export function mount(container, { getToken, ...controls }) {
   const api = createClient(getToken, signal, { profile: controls.profile });
   setLogoClient(api);
   render(
-    h(App, {
-      api,
-      signal,
-      ...controls
-    }),
+    controls.startRoute === "multiview"
+      ? h(
+          "main",
+          { class: "ltv", onKeyDown: moveFocus },
+          h("style", null, styles),
+          h(Multiview, { api, ...controls })
+        )
+      : h(App, { api, signal, ...controls }),
     container
   );
   return () => {
