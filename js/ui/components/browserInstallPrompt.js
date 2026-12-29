@@ -100,7 +100,7 @@ export function renderInstallBanner() {
           t(
             "pwa_install_pitch",
             {},
-            "Full-screen playback, faster launch, one tap from your home screen."
+            "Full-screen playback, faster launch, and its own icon on this device."
           )
         )}</p>
       </div>

@@ -253,7 +253,7 @@ export function partyChatRowMarkup(message = {}, mode = "route") {
     ${!mine && message.name ? `<span class="party-chat-name">${escapeHtml(message.name)}</span>` : ""}
     <span class="party-chat-body">${escapeHtml(message.body)}</span>
     ${pending ? '<span class="party-chat-pending" aria-hidden="true">…</span>' : ""}
-    ${failed ? `<span class="party-chat-failed">${escapeHtml(t("party_chat_failed", [], "Not sent. Tap to retry"))}</span><button type="button" class="party-chat-retry" ${retryAction}>${escapeHtml(t("party_chat_retry", [], "Retry"))}</button>` : ""}
+    ${failed ? `<span class="party-chat-failed">${escapeHtml(t("party_chat_failed", [], "Not sent"))}</span><button type="button" class="party-chat-retry" ${retryAction}>${escapeHtml(t("party_chat_retry", [], "Retry"))}</button>` : ""}
   </div>`;
 }
 

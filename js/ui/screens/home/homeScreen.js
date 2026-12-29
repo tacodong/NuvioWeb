@@ -121,6 +121,11 @@ import {
 } from "../../components/desktopNavigation.js";
 import { NuvioDialog } from "../../components/nuvioDialog.js";
 import { renderLoadingBar } from "../../components/loadingIndicator.js";
+import {
+  posterFallbackAttributes,
+  posterFrameAttributes,
+  posterSources
+} from "../../components/posterArt.js";
 import { createDesktopMediaHoverPreview } from "../../components/desktopMediaHoverPreview.js";
 import { bindBrowserCardTouchIntent } from "../../components/browserCardTouchIntent.js";
 import { bindMediaContextMenu } from "../../components/mediaContextActions.js";
@@ -2785,6 +2790,14 @@ export function createPosterCardMarkup(
         normalized.backdropUrl
       );
   const expandedVisualSrc = firstNonEmpty(backdropSrc, posterSrc);
+  // A wide card already prints its title, so only an upright one needs it drawn.
+  const posterArt = posterSources(
+    posterSrc,
+    normalized.thumbnail,
+    normalized.backdrop,
+    normalized.backdropUrl,
+    normalized.poster
+  );
   const expandedClass = isExpanded ? " is-expanded" : "";
   const landscapeClass = useLandscapePoster ? " is-landscape" : "";
   const focusableClass = isLoading ? "" : " focusable";
@@ -2825,10 +2838,10 @@ export function createPosterCardMarkup(
              data-addon-name="${escapeAttribute(rowData?.addonName || normalized.addonName || "")}"
              data-catalog-type="${escapeAttribute(rowData?.type || normalized.catalogType || "")}"`
              }>
-      <div class="home-poster-frame">
+      <div ${isLoading || useLandscapePoster ? 'class="home-poster-frame"' : posterFrameAttributes("home-poster-frame", normalized.name || "Untitled", posterArt)}>
         ${
           !isLoading && posterSrc
-            ? `<img class="content-poster" ${homeArtworkLoadingAttributes} ${buildLazyImageAttributes(posterSrc, { defer: deferImages })} alt="${escapeAttribute(normalized.name || "content")}" onerror="this.dataset.artworkState='error';" />`
+            ? `<img class="content-poster" ${homeArtworkLoadingAttributes} ${buildLazyImageAttributes(posterSrc, { defer: deferImages })} alt="${escapeAttribute(normalized.name || "content")}" ${posterFallbackAttributes(posterArt)} />`
             : '<div class="content-poster placeholder"></div>'
         }
         ${

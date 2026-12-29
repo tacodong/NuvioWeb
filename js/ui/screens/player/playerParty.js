@@ -755,7 +755,7 @@ export function createPlayerPartyMethods(deps = {}) {
       this.paused = true;
       this.schedulePauseOverlay?.();
       this.partyToast?.(
-        t("party_play_blocked", {}, "Your browser blocked playback. Tap play to join the party.")
+        t("party_play_blocked", {}, "Your browser blocked playback. Press Play to join the party.")
       );
     },
 

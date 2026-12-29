@@ -4368,8 +4368,45 @@ button:focus-visible {
     box-shadow 120ms ease;
 }
 
-.library-grid-poster.placeholder {
+.library-grid-image {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+/* No picture loaded: the title stands in for it. See js/ui/components/posterArt.js. */
+.is-art-missing[data-art-title] {
   background: var(--card-bg);
+}
+
+.is-art-missing[data-art-title] > img {
+  visibility: hidden;
+}
+
+.is-art-missing[data-art-title]::before {
+  content: attr(data-art-title);
+  position: absolute;
+  top: 8%;
+  right: 8%;
+  bottom: 8%;
+  left: 8%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  color: var(--text-color);
+  font-size: clamp(13px, 1.1vw, 26px);
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .library-grid-title {

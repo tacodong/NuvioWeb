@@ -205,7 +205,7 @@ test("chat rows escape text and expose retry only for failed sends", () => {
   );
   assert.match(failed, /is-failed/);
   assert.match(failed, /data-focus-key="party:chatRetry:c2"/);
-  assert.match(failed, /Not sent\. Tap to retry/);
+  assert.match(failed, /Not sent/);
   assert.match(failed, />Retry</);
 
   const panelFailed = partyChatRowMarkup({ body: "x", client_id: "c3", failed: true }, "panel");

@@ -525,7 +525,34 @@ export function TvGuide({ api, catalog, nav, tune: open, playing }) {
           title: titleMarks(info.programme).title,
           subtitle: info.channel.name,
           close: () => setInfo(null),
-          bindBack: nav.bindBack
+          bindBack: nav.bindBack,
+          actions: [
+            h(
+              Pill,
+              {
+                key: "watch",
+                icon: "play",
+                primary: true,
+                onClick: () => {
+                  setInfo(null);
+                  tune(info.channel);
+                }
+              },
+              "Watch channel"
+            ),
+            h(
+              Pill,
+              {
+                key: "options",
+                icon: "more",
+                onClick: () => {
+                  setInfo(null);
+                  setMenu({ channel: info.channel });
+                }
+              },
+              "Options"
+            )
+          ]
         },
         h(
           "p",
@@ -533,34 +560,7 @@ export function TvGuide({ api, catalog, nav, tune: open, playing }) {
           `${dayLabel(info.programme.start, now)}, ${clock(info.programme.start)} – ${clock(info.programme.end)}`
         ),
         info.programme.subtitle && h("p", null, info.programme.subtitle),
-        info.programme.description && h("p", null, info.programme.description),
-        h(
-          "div",
-          { class: "mtv-actions" },
-          h(
-            Pill,
-            {
-              icon: "play",
-              primary: true,
-              onClick: () => {
-                setInfo(null);
-                tune(info.channel);
-              }
-            },
-            "Watch channel"
-          ),
-          h(
-            Pill,
-            {
-              icon: "more",
-              onClick: () => {
-                setInfo(null);
-                setMenu({ channel: info.channel });
-              }
-            },
-            "Options"
-          )
-        )
+        info.programme.description && h("p", null, info.programme.description)
       ),
     menu &&
       h(ChannelMenu, {

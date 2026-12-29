@@ -19,6 +19,8 @@ export function syncHomeArtworkStates(container) {
   container.querySelectorAll('img[data-artwork-state="loading"][src]').forEach((image) => {
     if (image.complete) {
       image.dataset.artworkState = image.naturalWidth > 0 ? "ready" : "error";
+      if (image.naturalWidth === 0)
+        image.closest?.("[data-art-title]")?.classList.add("is-art-missing");
     }
   });
 }

@@ -159,6 +159,7 @@ export function createDesktopMediaHoverPreview({
       event.stopPropagation();
       const card = sourceNode;
       if (!card?.isConnected) return;
+      close();
       openDetail?.(card);
     });
     node.querySelector("[data-hover-preview-trailer]")?.addEventListener("click", async (event) => {
@@ -261,15 +262,23 @@ export function createDesktopMediaHoverPreview({
     if (!isSourceCard(card) || card.contains(event.relatedTarget) || previewNode?.contains(event.relatedTarget)) return;
     cancelOpen(); if (sourceNode === card) scheduleClose();
   };
-  const onPointerDown = (event) => {
-    const card = event.target instanceof Element ? event.target.closest(cardSelector) : null;
-    if (isSourceCard(card)) close();
+  // The page behind stays alive when another opens over it, so the card goes with
+  // whatever takes the person away: a click elsewhere, a key, Back or a scroll.
+  const isInPreview = (target) => Boolean(previewNode && target instanceof Node && previewNode.contains(target));
+  const onPointerDown = (event) => { if (!isInPreview(event.target)) close(); };
+  const onKeyDown = (event) => {
+    if (event.key === "Escape" && previewNode) { event.preventDefault(); event.stopPropagation(); close(); return; }
+    if (["Shift", "Control", "Alt", "Meta", "Tab"].includes(event.key) || isInPreview(event.target)) return;
+    close();
   };
-  const onKeyDown = (event) => { if (event.key === "Escape" && previewNode) { event.preventDefault(); event.stopPropagation(); close(); } };
+  const onScroll = (event) => {
+    // A carousel or panel scrolling elsewhere does not move this card.
+    if (sourceNode && event.target instanceof Node && event.target.contains(sourceNode)) close();
+  };
   const onViewportChange = () => { if (previewNode && sourceNode) position(sourceNode); };
   const destroy = () => {
-    homeContainer?.removeEventListener("pointerover", onPointerOver); homeContainer?.removeEventListener("pointerout", onPointerOut); homeContainer?.removeEventListener("pointerdown", onPointerDown);
-    document.removeEventListener("keydown", onKeyDown); window.removeEventListener("resize", onViewportChange); window.removeEventListener("scroll", onViewportChange, true);
+    homeContainer?.removeEventListener("pointerover", onPointerOver); homeContainer?.removeEventListener("pointerout", onPointerOut);
+    document.removeEventListener("pointerdown", onPointerDown, true); document.removeEventListener("keydown", onKeyDown, true); window.removeEventListener("popstate", close); window.removeEventListener("resize", onViewportChange); window.removeEventListener("scroll", onScroll, true);
     homeContainer = null; close();
     unsubscribeLibrarySource?.(); unsubscribeLibrarySource = null;
   };
@@ -279,8 +288,8 @@ export function createDesktopMediaHoverPreview({
     unsubscribeLibrarySource = subscribeLibrarySource?.(() => {
       if (previewNode && sourceNode) void refreshLibraryButton(previewNode, getItem?.(sourceNode), generation);
     }) || null;
-    homeContainer.addEventListener("pointerover", onPointerOver); homeContainer.addEventListener("pointerout", onPointerOut); homeContainer.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown); window.addEventListener("resize", onViewportChange, { passive: true }); window.addEventListener("scroll", onViewportChange, true);
+    homeContainer.addEventListener("pointerover", onPointerOver); homeContainer.addEventListener("pointerout", onPointerOut);
+    document.addEventListener("pointerdown", onPointerDown, true); document.addEventListener("keydown", onKeyDown, true); window.addEventListener("popstate", close); window.addEventListener("resize", onViewportChange, { passive: true }); window.addEventListener("scroll", onScroll, true);
   };
   return { bind, destroy, cancelForDrag: close };
 }

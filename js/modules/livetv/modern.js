@@ -251,7 +251,8 @@ export function MenuItem({ icon, label, hint, onClick, current }) {
 }
 
 /** A panel over the page. Escape, Back and a click outside close it; focus returns afterwards. */
-export function Dialog({ title, subtitle, close, bindBack, children }) {
+/** `actions` stay in view under the text, which scrolls when the window is short. */
+export function Dialog({ title, subtitle, close, bindBack, actions, children }) {
   const panel = useRef(null);
   const latest = useRef(close);
   latest.current = close;
@@ -261,6 +262,7 @@ export function Dialog({ title, subtitle, close, bindBack, children }) {
     (
       panel.current.querySelector('.mtv-dialogbody [aria-current="true"]') ||
       panel.current.querySelector(".mtv-dialogbody button") ||
+      panel.current.querySelector(".mtv-actions button") ||
       panel.current.querySelector("button")
     )?.focus();
     return () => {
@@ -299,7 +301,8 @@ export function Dialog({ title, subtitle, close, bindBack, children }) {
         h("div", null, h("h2", null, title), subtitle && h("p", null, subtitle)),
         h(RoundButton, { icon: "close", label: "Close", onClick: close })
       ),
-      h("div", { class: "mtv-dialogbody" }, children)
+      h("div", { class: "mtv-dialogbody" }, children),
+      actions && h("div", { class: "mtv-actions" }, actions)
     )
   );
 }

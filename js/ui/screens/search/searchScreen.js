@@ -45,6 +45,11 @@ import {
 import { renderLoadingIndicator } from "../../components/loadingIndicator.js";
 import { bindBrowserCardTouchIntent } from "../../components/browserCardTouchIntent.js";
 import { bindMediaContextMenu } from "../../components/mediaContextActions.js";
+import {
+  posterFallbackAttributes,
+  posterFrameAttributes,
+  posterSources
+} from "../../components/posterArt.js";
 import { createDesktopMediaHoverPreview } from "../../components/desktopMediaHoverPreview.js";
 import {
   getDesktopMediaLibraryMembership,
@@ -786,8 +791,8 @@ export const SearchScreen = {
                 Platform.isBrowser() &&
                 shouldDrawCardLandscape(this.layoutPrefs?.catalogCardOrientation, item.posterShape);
               const art = landscape
-                ? item.background || item.backdrop || item.landscapePoster || item.poster || ""
-                : item.poster || "";
+                ? posterSources(item.background, item.backdrop, item.landscapePoster, item.poster)
+                : posterSources(item.poster, item.landscapePoster, item.background, item.backdrop);
               return `
             <article class="search-result-card focusable${landscape ? " is-landscape" : ""}"
                      data-action="openDetail"
@@ -801,8 +806,8 @@ export const SearchScreen = {
                      data-addon-name="${escapeHtml(row.addonName || item.addonName || "")}"
                      data-catalog-type="${escapeHtml(row.type || item.catalogType || "")}"
                      data-row-key="${escapeHtml(rowKey)}">
-              <div class="search-result-poster-wrap">
-                ${art ? `<img class="search-result-poster" src="${escapeHtml(art)}" alt="${escapeHtml(item.name || "content")}" loading="lazy" decoding="async"${landscape && item.poster && art !== item.poster ? ` data-fallback-src="${escapeHtml(item.poster)}" onerror="this.onerror=null;this.src=this.dataset.fallbackSrc;"` : ""} />` : `<div class="search-result-poster placeholder"></div>`}
+              <div ${posterFrameAttributes("search-result-poster-wrap", item.name || "Untitled", art)}>
+                ${art.length ? `<img class="search-result-poster" src="${escapeHtml(art[0])}" alt="${escapeHtml(item.name || "content")}" loading="lazy" decoding="async" ${posterFallbackAttributes(art)} />` : `<div class="search-result-poster placeholder"></div>`}
                 ${isTitleItemWatched(item, this.watchedTitleIds) ? renderTitleWatchedBadge() : ""}
               </div>
               <div class="search-result-name">${escapeHtml(item.name || "Untitled")}</div>

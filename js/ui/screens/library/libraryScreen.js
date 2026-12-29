@@ -66,6 +66,7 @@ import { bindBrowserCardTouchIntent } from "../../components/browserCardTouchInt
 import { bindMediaContextMenu } from "../../components/mediaContextActions.js";
 import { bindBrowserHorizontalTabScroll } from "../../components/browserHorizontalTabScroll.js";
 import { bindHorizontalRailDragScroll } from "../../components/horizontalRailDragScroll.js";
+import { posterFrameAttributes, posterImage, posterSources } from "../../components/posterArt.js";
 import { createDesktopMediaHoverPreview } from "../../components/desktopMediaHoverPreview.js";
 import {
   getDesktopMediaLibraryMembership,
@@ -1621,7 +1622,7 @@ export const LibraryScreen = {
                data-action="openCloudItem"
                data-cloud-item-key="${escapeHtml(item.stableKey)}"
                data-focus-key="cloud:${escapeHtml(item.stableKey)}">
-        <div class="library-grid-poster${item.poster ? "" : " placeholder"}"${item.poster ? ` style="background-image:url('${escapeHtml(item.poster)}')"` : ""}></div>
+        <div ${posterFrameAttributes("library-grid-poster", item.name, posterSources(item.poster))}>${posterImage("library-grid-image", posterSources(item.poster))}</div>
         <div class="library-grid-title">${escapeHtml(item.name)}</div>
         <div class="library-grid-meta">${escapeHtml(resolving ? t("cloud_library_opening", {}, "Opening…") : metadata)}</div>
       </article>
@@ -1763,8 +1764,8 @@ export const LibraryScreen = {
               // Wide art for a wide card: a portrait poster cropped to 16:9
               // loses the faces it was composed around.
               const art = landscape
-                ? item.background || item.backdrop || item.poster || ""
-                : item.poster || "";
+                ? posterSources(item.background, item.backdrop, item.poster)
+                : posterSources(item.poster, item.background, item.backdrop);
               return `
               <article class="library-grid-card focusable${landscape ? " is-landscape" : ""}"
                        data-action="openDetail"
@@ -1776,7 +1777,8 @@ export const LibraryScreen = {
                        data-addon-base-url="${escapeHtml(item.addonBaseUrl || "")}"
                        data-offline-item="${item.offlineItem ? "true" : "false"}"
                        data-focus-key="${escapeHtml(focusKey)}">
-                <div class="library-grid-poster${art ? "" : " placeholder"}"${art ? ` style="background-image:url('${escapeHtml(art)}')"` : ""}>
+                <div ${posterFrameAttributes("library-grid-poster", item.name || item.id || "Untitled", art)}>
+                  ${posterImage("library-grid-image", art)}
                   ${isWatched ? renderTitleWatchedBadge({ className: "library-watched-badge", iconClassName: "library-watched-badge-svg" }) : ""}
                 </div>
                 <div class="library-grid-title">${escapeHtml(item.name || item.id || "Untitled")}</div>

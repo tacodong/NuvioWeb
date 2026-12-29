@@ -63,7 +63,7 @@
     <string name="web_import_tab_file">File</string>
     <string name="web_import_tab_url">URL</string>
     <string name="web_import_paste_placeholder">Paste collections JSON here...</string>
-    <string name="web_import_file_select">Tap to select a .json file</string>
+    <string name="web_import_file_select">Select a .json file</string>
     <string name="web_order_send_to_top">Send to top</string>
     <string name="web_order_send_to_bottom">Send to bottom</string>
     <string name="web_title_show">Show</string>
@@ -481,7 +481,7 @@
     <string name="advanced_open_quick_setup">Open Quick Setup</string>
     <string name="advanced_open_quick_setup_subtitle">Review playback, subtitles, labels, and offline sync.</string>
     <string name="quick_setup_tour_welcome_title">Welcome to NuvioWeb</string>
-    <string name="quick_setup_tour_welcome_lead">NuvioWeb plays your streams right here in the browser. A few quick choices will get playback ready for this device — most take one tap, and everything can be changed later in Settings.</string>
+    <string name="quick_setup_tour_welcome_lead">NuvioWeb plays your streams right here in the browser. A few quick choices will get playback ready for this device — most take one step, and everything can be changed later in Settings.</string>
     <string name="quick_setup_tour_agenda_playback_title">Playback &amp; ASS subtitles</string>
     <string name="quick_setup_tour_agenda_playback_body">Choose how streams are prepared and how advanced subtitles are drawn.</string>
     <string name="quick_setup_tour_agenda_labels_title">Labels &amp; streams</string>
@@ -597,7 +597,7 @@
     <string name="stream_filter_source">Source</string>
     <string name="stream_refresh_sources">Refresh sources</string>
     <string name="pwa_install_title">Install Nuvio</string>
-    <string name="pwa_install_pitch">Full-screen playback, faster launch, one tap from your home screen.</string>
+    <string name="pwa_install_pitch">Full-screen playback, faster launch, and its own icon on this device.</string>
     <string name="pwa_install_action">Install</string>
     <string name="pwa_install_dismiss">Dismiss</string>
     <string name="pwa_install_sheet_title">Install Nuvio as Progressive Web App</string>
@@ -2130,8 +2130,8 @@
     <string name="plugin_confirm_reject">Reject</string>
     <string name="plugin_confirm_confirm">Confirm</string>
     <string name="plugin_url_or_short_code_placeholder">URL or short code</string>
-    <string name="plugin_diagnostics_collapse">Diagnostics (tap to collapse)</string>
-    <string name="plugin_diagnostics_expand">Diagnostics (tap to expand)</string>
+    <string name="plugin_diagnostics_collapse">Diagnostics (select to collapse)</string>
+    <string name="plugin_diagnostics_expand">Diagnostics (select to expand)</string>
     <string name="plugin_risky_enable_title">Enable provider?</string>
     <string name="plugin_risky_enable_message">%1$s is known to cause crashes on some content. Enable anyway?</string>
     <string name="plugin_risky_enable_cancel">Cancel</string>
@@ -3624,11 +3624,11 @@
     <string name="party_link_copied">Invite link copied</string>
     <string name="party_code_copied">Party code copied</string>
     <string name="party_chat_title">Chat</string>
-    <string name="party_play_blocked">Your browser blocked playback. Tap play to join the party.</string>
+    <string name="party_play_blocked">Your browser blocked playback. Press Play to join the party.</string>
     <string name="party_chat_placeholder">Message the party</string>
     <string name="party_chat_send">Send</string>
     <string name="party_chat_empty">No messages yet</string>
-    <string name="party_chat_failed">Not sent. Tap to retry</string>
+    <string name="party_chat_failed">Not sent</string>
     <string name="party_chat_retry">Retry</string>
     <string name="party_tab_party">Party</string>
     <string name="party_tab_chat">Chat</string>

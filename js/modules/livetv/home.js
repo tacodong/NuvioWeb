@@ -121,7 +121,12 @@ function Info({ channel, programmes, now, menu }) {
       null,
       channel.catchupDays > 0
         ? h(Pill, { icon: "history", onClick: () => menu(channel, true) }, pastLabel(channel))
-        : h("small", null, "Right-click a channel for options"),
+        : h(
+            "small",
+            null,
+            globalThis.matchMedia?.("(hover: hover) and (pointer: fine)").matches &&
+              "Right-click a channel for options"
+          ),
       h(Pill, { icon: "more", onClick: () => menu(channel) }, "Options")
     )
   );

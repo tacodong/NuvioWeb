@@ -164,15 +164,16 @@ export const modernStyles = `
 .ltv .mtv-dialog h2{font-size:21px;line-height:1.25;font-weight:700}
 .ltv .mtv-dialog p{margin-top:4px;color:var(--text-secondary);font-size:15px}
 .ltv .mtv-dialog .mtv-round{width:40px;height:40px;background:var(--m-raised,#2d2d2d)}
-.ltv .mtv-dialogbody{overflow-y:auto;overscroll-behavior:contain;padding:4px 12px 16px}
+.ltv .mtv-dialogbody{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 12px 16px}
 .ltv .mtv-dialogbody p{padding:4px 12px}
 .ltv .mtv-item{display:flex;align-items:center;width:100%;min-height:52px;padding:8px 14px;border-radius:14px;font-size:16px}
 .ltv .mtv-item svg{margin-right:14px;color:var(--text-secondary)}
 .ltv .mtv-item span{min-width:0}
 .ltv .mtv-item small{display:block;color:var(--text-secondary);font-size:13px}
 .ltv .mtv-item:hover,.ltv .mtv-item:focus-visible,.ltv .mtv-item[aria-current=true]{background:#363636}
-.ltv .mtv-actions{display:flex;padding:12px 12px 2px}
-.ltv .mtv-actions .mtv-pill+.mtv-pill{margin-left:10px;background:#2d2d2d}
+.ltv .mtv-actions{flex:none;display:flex;flex-wrap:wrap;padding:2px 19px 18px}
+.ltv .mtv-actions .mtv-pill{margin:10px 5px 0}
+.ltv .mtv-actions .mtv-pill+.mtv-pill{background:#2d2d2d}
 
 @media (max-width:1240px){.ltv .mtv-clock span{display:none}}
 @media (max-width:1100px){.ltv .mtv-cols{grid-template-columns:minmax(0,260fr) minmax(0,520fr)}.ltv .mtv-info{display:none}.ltv .mtv-chanmore{display:flex;margin-right:4px}.ltv .mtv-star{margin-right:0}.ltv .mtv-guide .mtv-clock{display:none}}

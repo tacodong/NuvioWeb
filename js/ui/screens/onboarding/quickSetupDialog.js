@@ -263,7 +263,7 @@ class QuickSetupTour {
           t(
             "quick_setup_tour_welcome_lead",
             {},
-            "NuvioWeb plays your streams right here in the browser. A few quick choices will get playback ready for this device — most take one tap, and everything can be changed later in Settings."
+            "NuvioWeb plays your streams right here in the browser. A few quick choices will get playback ready for this device — most take one step, and everything can be changed later in Settings."
           )
         )}</p>
         <ul class="quick-setup-tour-agenda">

@@ -22,6 +22,11 @@ import {
 import { renderLoadingIndicator } from "../../components/loadingIndicator.js";
 import { bindBrowserCardTouchIntent } from "../../components/browserCardTouchIntent.js";
 import { bindMediaContextMenu } from "../../components/mediaContextActions.js";
+import {
+  posterFallbackAttributes,
+  posterFrameAttributes,
+  posterSources
+} from "../../components/posterArt.js";
 import { createDesktopMediaHoverPreview } from "../../components/desktopMediaHoverPreview.js";
 import {
   getDesktopMediaLibraryMembership,
@@ -742,10 +747,10 @@ export const CatalogSeeAllScreen = {
                     data-catalog-type="${escapeHtml(descriptor.type || item.catalogType || "")}"
                     data-focus-key="item:${item.id || index}"
                     data-item-index="${index}">
-            <div class="seeall-card-poster-wrap">
+            <div ${posterFrameAttributes("seeall-card-poster-wrap", item.name || "Untitled", posterSources(item.poster, item.background, item.backdrop))}>
               ${
-                item.poster
-                  ? `<img class="seeall-card-poster-image" src="${escapeHtml(item.poster)}" alt="${escapeHtml(item.name || "content")}" loading="lazy" decoding="async" />`
+                posterSources(item.poster, item.background, item.backdrop).length
+                  ? `<img class="seeall-card-poster-image" src="${escapeHtml(posterSources(item.poster, item.background, item.backdrop)[0])}" alt="${escapeHtml(item.name || "content")}" loading="lazy" decoding="async" ${posterFallbackAttributes(posterSources(item.poster, item.background, item.backdrop))} />`
                   : `<div class="seeall-card-poster placeholder"></div>`
               }
               ${isTitleItemWatched(item, this.watchedTitleIds) ? renderTitleWatchedBadge() : ""}

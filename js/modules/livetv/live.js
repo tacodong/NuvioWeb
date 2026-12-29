@@ -529,7 +529,7 @@ export function LivePlayer({
         "button",
         { type: "button", class: "lpl-start", onClick: () => playback.current.togglePause() },
         h(Icon, { name: "play", size: 34 }),
-        "Tap to play"
+        "Play"
       ),
     failed &&
       h(
