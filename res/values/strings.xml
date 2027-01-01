@@ -3351,6 +3351,7 @@
     <string name="player_no_downloaded_episode">No next episode downloaded</string>
     <string name="player_offline_file_unavailable">Downloaded file is unavailable</string>
     <string name="player_playback_information">Playback information</string>
+    <string name="player_playback_stats">Show playback stats</string>
     <string name="player_playback_container">Playback Container</string>
     <string name="player_fragmented_mp4">Fragmented MP4 (fMP4)</string>
     <string name="player_processing_client">Client</string>

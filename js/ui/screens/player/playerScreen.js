@@ -1,3 +1,5 @@
+import { createDecodeStruggle } from "../../../core/player/decodeStruggle.js";
+import { setPlaybackStatsEnabled } from "../../../core/player/playbackReadout.js";
 import {
   MediaConnectionsStore,
   reportMediaServerSession
@@ -291,7 +293,10 @@ const STARTUP_PLAYBACK_ADVANCE_EPSILON_SECONDS = 0.001;
 // to Remux permanently.
 const DECODE_ATTEMPTS_BEFORE_REMUX = 3;
 
-const BUFFERING_SPINNER_STALL_MS = 0;
+// Short pauses pass without a sign; the picture simply goes on.
+const BUFFERING_SPINNER_STALL_MS = 600;
+const decodeStruggle = createDecodeStruggle();
+globalThis.document?.addEventListener?.("visibilitychange", () => decodeStruggle.unsettle());
 const LOADING_LOGO_FILL_TARGET_LERP = 0.22;
 const LOADING_LOGO_FILL_IDLE_STEP = 0.006;
 const LOADING_LOGO_FILL_FRAME_MS = 80;
@@ -5313,6 +5318,7 @@ export const PlayerScreen = {
       });
     }
     this.cachePlayerUiRefs(root);
+    this.syncPlaybackStats?.();
     this.configureProposalPresentation?.();
     this.syncPlayerOverlayLayoutState();
     this.bindLoadingLogoFallback();
@@ -7720,6 +7726,7 @@ export const PlayerScreen = {
           mediaSourceType: this.resolvePlaybackMediaSourceType?.(),
           skipMediabunnyDecode:
             this._skipSourceDecode ||
+            (this._decodeTooSlow && !attempt?.adaptiveKind) ||
             (attempt?.adaptiveKind && attempt.sourceUrl === url && attempt.route !== "decode")
         },
         PlayerSettingsStore.get()
@@ -10923,7 +10930,12 @@ export const PlayerScreen = {
       this.dismissPauseOverlay();
       this.loadingVisible = true;
       this.updateLoadingVisibility();
-      if (!this.sourcesPanelVisible && !this.isSeekOverlaySuppressingControls()) {
+      // Mid-film the spinner says enough. The bar would look as if someone had touched the screen.
+      const midFilm = this.hasPresentedPlaybackFrame && !this.pendingUserSeek;
+      if (midFilm) {
+        if (this.leaveSlowDecodePlayback?.()) return;
+        this.scheduleBufferingSpinnerRefresh();
+      } else if (!this.sourcesPanelVisible && !this.isSeekOverlaySuppressingControls()) {
         this.setControlsVisible(true, { focus: false });
       }
       if (!this.hasPresentedPlaybackFrame || !this.playbackStallTimer) {
@@ -11331,6 +11343,7 @@ export const PlayerScreen = {
       ["loadeddata", onPlayable],
       ["canplay", onPlayable],
       ["seeked", onSeeked],
+      ["seeking", () => decodeStruggle.unsettle()],
       [
         "play",
         () => {
@@ -12616,6 +12629,9 @@ export const PlayerScreen = {
     if (!restore) {
       return;
     }
+    // The outgoing decoder is still at the saved position; the next player has to seek there.
+    if (this._decodeFallbackActive && PlayerController.playbackEngine === "mediabunny-decode")
+      return;
 
     const durationSeconds = this.getPlaybackDurationSeconds();
     let requestedSeconds = Number(restore.timeSeconds || 0);
@@ -14749,6 +14765,19 @@ export const PlayerScreen = {
       });
     });
     return true;
+  },
+
+  // Remux plays through the browser's own video pipeline, with far more video ready.
+  leaveSlowDecodePlayback() {
+    if (PlayerController.playbackEngine !== "mediabunny-decode" || this._forceOfflineDecode)
+      return false;
+    if (!decodeStruggle.waiting(PlayerController.clientRemux?.snapshot())) return false;
+    decodeStruggle.reset();
+    if (PlayerSettingsStore.get().playbackFallbackEnabled === false) return false;
+    console.warn("[Decode] too slow on this device; switching to Remux");
+    // Later films in this tab start in Remux too.
+    this._decodeTooSlow = true;
+    return this.retryInterruptedPlayback(this.getCurrentStreamCandidate(), "media");
   },
 
   schedulePlaybackStallGuard({ timeoutMs: timeoutOverrideMs = null } = {}) {
@@ -22136,6 +22165,13 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
       void this.toggleDesktopPictureInPicture();
       return;
     }
+    if (action === "playbackStats") {
+      this.playbackStatsOn = !this.playbackStatsOn;
+      setPlaybackStatsEnabled(this.playbackStatsOn);
+      this.syncPlaybackStats();
+      this.renderCompactBrowserMorePanel();
+      return;
+    }
     if (action === "playbackInfo" || action === "moreInfoBack") {
       this.playbackInfoVisible = action === "playbackInfo";
       this.renderCompactBrowserMorePanel();
@@ -23981,6 +24017,8 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
   },
 
   cleanup({ preserveStartupLoading = false } = {}) {
+    this.playbackStats?.destroy();
+    this.playbackStats = null;
     if (this.params?.discoveryId) autoplayDiscovery(this.params.discoveryId)?.cancel();
     this.endSourceWatch?.();
     this.closeOfflineDownloadOptions?.();

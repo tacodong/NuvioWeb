@@ -2,6 +2,7 @@ import { attachRemuxMediaSources } from "./airplaySource.mjs";
 import {
   BufferBudget,
   playbackBufferLimits,
+  historySecondsUnderPressure,
   shouldThrottleAhead,
   isManagedBufferBlocked
 } from "./bufferBudget.mjs";
@@ -665,7 +666,10 @@ export function createClientRemux({
         const keepBehind =
           !video.paused && bufferedAhead < STARTUP_AHEAD_SECONDS
             ? MINIMUM_TRIM_GUARD_SECONDS
-            : PLAYBACK_HISTORY_SECONDS;
+            : historySecondsUnderPressure({
+                aheadSeconds: bufferedAhead,
+                cached: Boolean(film?.sourceCache)
+              });
         await trimBufferedBehind(s, video.currentTime - keepBehind);
         while (active(s) && video.paused && !video.ended) {
           await sleep(100);
@@ -708,6 +712,18 @@ export function createClientRemux({
         if (!active(s)) return;
         if (s.bufferedSeek) continue;
         let plan = s.budget.plan(boundary.writeBytes, video.currentTime);
+        if (plan.bytePressure && s.seekApplied) {
+          const keep = historySecondsUnderPressure({
+            aheadSeconds: ahead(),
+            cached: Boolean(film?.sourceCache)
+          });
+          if (keep < PLAYBACK_HISTORY_SECONDS) {
+            await trimBufferedBehind(s, video.currentTime - keep);
+            if (!active(s)) return;
+            if (s.bufferedSeek) continue;
+            plan = s.budget.plan(boundary.writeBytes, video.currentTime);
+          }
+        }
         if (
           plan.bytePressure &&
           s.seekApplied &&

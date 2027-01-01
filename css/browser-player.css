@@ -2690,3 +2690,26 @@
     background: var(--player-secondary, var(--secondary-color));
   }
 }
+
+/* Playback stats: plain and readable enough to photograph. */
+.desktop-browser #player .player-playback-stats {
+  position: absolute;
+  top: calc(84px + env(safe-area-inset-top, 0px));
+  left: max(24px, env(safe-area-inset-left, 0px));
+  z-index: 34;
+  max-width: min(520px, calc(100% - 48px));
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.82);
+  color: #fff;
+  font-size: 15px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.desktop-browser #player .player-playback-stats b {
+  display: inline-block;
+  min-width: 118px;
+  margin-right: 8px;
+  font-weight: 600;
+}

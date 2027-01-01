@@ -5,6 +5,10 @@ import {
 } from "../../../core/offline/browserOfflineDownloads.js";
 import { I18n } from "../../../i18n/index.js";
 import { formatSubtitleManualSyncTimestamp } from "../../../core/player/subtitleManualSync.js";
+import {
+  attachPlaybackReadout,
+  playbackStatsEnabled
+} from "../../../core/player/playbackReadout.js";
 import { PlayerController } from "../../../core/player/playerController.js";
 import { renderSubtitleDialogueEntry, SubtitleDialoguePanel } from "./subtitleDialoguePanel.js";
 import {
@@ -404,6 +408,24 @@ export const BrowserPlayerPresentationScreen = {
     ];
   },
 
+  /** Shows or hides the stats over the video, to match the saved choice. */
+  syncPlaybackStats() {
+    this.playbackStatsOn ??= playbackStatsEnabled();
+    this.playbackStats?.destroy();
+    this.playbackStats = null;
+    const host = this.uiRefs?.root;
+    const video = this.getDesktopPlaybackVideo();
+    if (!this.playbackStatsOn || !host || !video || this.isExternalFrameMode()) return;
+    this.playbackStats = attachPlaybackReadout({
+      video,
+      host,
+      mode: () => this.getProposalPlaybackInfoRows().at(-1)?.[1] || "",
+      source: () =>
+        ["client-remux", "mediabunny-decode"].includes(PlayerController.playbackEngine)
+          ? PlayerController.clientRemux?.snapshot() || null
+          : null
+    });
+  },
   renderProposalMore() {
     const panel = this.uiRefs?.mobileMorePanel;
     if (!panel) return;
@@ -463,7 +485,7 @@ export const BrowserPlayerPresentationScreen = {
           "backFromMore",
           "moreInfoBack"
         ) +
-        `<div class="nv-panel-body nv-playback-info">${rows.map(([label, value]) => `<div class="nv-mini-row"><span>${playerText(label)}</span><span class="nv-value">${playerText(value || "—")}</span></div>`).join("")}</div>`;
+        `<div class="nv-panel-body nv-playback-info">${rows.map(([label, value]) => `<div class="nv-mini-row"><span>${playerText(label)}</span><span class="nv-value">${playerText(value || "—")}</span></div>`).join("")}${row("playbackStats", t("player_playback_stats", "Show playback stats"), this.playbackStatsOn ? t("trakt_setting_on", "On") : t("trakt_setting_off", "Off"))}</div>`;
       return;
     }
     const aspect =

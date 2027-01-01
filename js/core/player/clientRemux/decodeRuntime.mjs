@@ -271,6 +271,9 @@ export async function createDecodePlayback({
       bufferedRanges: range && range[1] > range[0] ? [range] : [],
       downloadedRanges: downloadedRanges(time),
       seekPath,
+      sourceBytes: sourceInfo?.stats?.bytes ?? null,
+      outputFrames,
+      droppedFrames,
       decodedPictureBytes: run?.pictureBytes ?? 0,
       decodedAudioBytes: run?.soundBytes ?? 0,
       decodedAudioAheadSeconds: Math.max(

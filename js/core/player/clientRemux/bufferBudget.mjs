@@ -20,7 +20,22 @@ export function isManagedBufferBlocked({ signalSeen, allowed, seekApplied, hasBu
 }
 
 const MIB = 1024 * 1024;
+const READY_TARGET_SECONDS = 45;
+const SHORT_HISTORY_SECONDS = 8;
+
+/**
+ * How much watched video to keep while space is short. On a large film the usual history would
+ * fill the whole budget and leave only a few seconds ready, so a slow moment stopped playback.
+ * Without a source cache the history stays: a jump back would have to download it again.
+ */
+export function historySecondsUnderPressure({ aheadSeconds, cached }) {
+  return cached && aheadSeconds < READY_TARGET_SECONDS
+    ? SHORT_HISTORY_SECONDS
+    : PLAYBACK_HISTORY_SECONDS;
+}
 export const MAX_COMPRESSED_BYTES = 50 * MIB;
+// Only Chromium reports memory, and it enforces a quota of its own below this.
+const MID_MEMORY_BYTES = 120 * MIB;
 // The fragmented MP4 muxer can only close a fragment at a video keyframe, so a
 // long-GOP source can produce one fragment larger than the base byte budget.
 // Allow that size for pending packets and one cached output fragment.
@@ -33,7 +48,8 @@ export function playbackBufferLimits(deviceMemory) {
     return { baseBytes: bytes, maxBytes: bytes };
   }
   return {
-    baseBytes: MAX_COMPRESSED_BYTES,
+    baseBytes:
+      Number.isFinite(deviceMemory) && deviceMemory >= 4 ? MID_MEMORY_BYTES : MAX_COMPRESSED_BYTES,
     maxBytes: Math.max(100 * MIB, 2 * MAX_MEDIA_FRAGMENT_BYTES + 64 * 1024)
   };
 }

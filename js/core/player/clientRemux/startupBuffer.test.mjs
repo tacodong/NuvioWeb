@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  historySecondsUnderPressure,
   shouldThrottleAhead,
   playbackBufferLimits,
   BufferBudget,
@@ -48,12 +49,14 @@ test("a ready decoder can fill beyond two minutes when the app uses only its byt
 
 test("large buffer budgets require the browser to report sufficient device memory", () => {
   const mib = 1024 * 1024;
-  for (const memory of [undefined, 2, 4, Infinity]) {
+  for (const memory of [undefined, 2, Infinity]) {
     assert.deepEqual(playbackBufferLimits(memory), {
       baseBytes: 50 * mib,
       maxBytes: Math.max(100 * mib, 2 * MAX_MEDIA_FRAGMENT_BYTES + 64 * 1024)
     });
   }
+  assert.equal(playbackBufferLimits(4).baseBytes, 120 * mib);
+  assert.equal(playbackBufferLimits(4).maxBytes, playbackBufferLimits(2).maxBytes);
   assert.deepEqual(playbackBufferLimits(8), { baseBytes: 300 * mib, maxBytes: 300 * mib });
   assert.deepEqual(playbackBufferLimits(16), { baseBytes: 400 * mib, maxBytes: 400 * mib });
   const budget = new BufferBudget(playbackBufferLimits(16));
@@ -131,4 +134,23 @@ test("observed MMS stop blocks feeding even before canplay; bootstrap and renewe
     blocked({ signalSeen: true, allowed: false, seekApplied: true, hasBufferedData: false }),
     false
   );
+});
+
+test("a large film gives up watched video before the video that is ready", () => {
+  const mib = 1024 * 1024;
+  // 20 Mbps: the usual 30 seconds of history alone would exceed a 50 MiB budget.
+  const budget = new BufferBudget();
+  for (let end = 2; end <= 20; end += 2) {
+    budget.reserve(5 * mib);
+    budget.append(5 * mib, end, true, end - 2);
+  }
+  const time = 16;
+  const plan = budget.plan(5 * mib, time);
+  assert.equal(plan.bytePressure, true);
+  assert.equal(budget.trimPoint(plan.trimBefore), 0);
+  const keep = historySecondsUnderPressure({ aheadSeconds: 4, cached: true });
+  budget.forgetBefore(budget.trimPoint(time - keep));
+  assert.equal(budget.plan(5 * mib, time).bytePressure, false);
+  assert.equal(historySecondsUnderPressure({ aheadSeconds: 60, cached: true }), 30);
+  assert.equal(historySecondsUnderPressure({ aheadSeconds: 4, cached: false }), 30);
 });
